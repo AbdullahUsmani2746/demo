@@ -20,6 +20,8 @@ import { getIsoTimelineReport } from "@/lib/reports/isoTimeline";
 import { getPendingReport } from "@/lib/reports/pendingReport";
 import { getSalesTeamMisReport } from "@/lib/reports/salesTeamMis";
 import { getRMCReport } from "@/lib/reports/rmc";
+import { getMaterialLines, materialLinesSummary } from "@/lib/reports/materialLines";
+import { getRateBuildupReport, rateBuildupSummary } from "@/lib/reports/rateBuildup";
 import { getFundsFlowReport } from "@/lib/reports/fundsFlow";
 import { getFundsPositionReport } from "@/lib/reports/fundsPosition";
 import { getSavedAccountOrder } from "@/lib/reports/accountOrder";
@@ -50,7 +52,6 @@ import { getReturnablePackingReport as getReturnablePackingBalances, returnableP
 import { attachServices, grnServicesByItemAccount, serviceCategoryColumns, servicesByItem } from "@/lib/service/landedCost";
 import { linkedIssuesFor } from "@/lib/items/processLink";
 import { poRefSql } from "@/lib/manufacturing/processOrderRefSql";
-import { poRefOf, poWhere } from "@/lib/manufacturing/processOrderRef";
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Journal Voucher posting (tran_code 3) — GL accounts from Finance → Account
@@ -1048,6 +1049,12 @@ export async function GET(request, { params }) {
         summary = calculateStockActivityWithRateSummary(data);
         break;
 
+      // How each item's Stock Activity rate comes about (lib/reports/rateBuildup.js)
+      case "rateBuildup":
+        data = await getRateBuildupReport(filters, getStockActivityWithRateReport);
+        summary = rateBuildupSummary(data);
+        break;
+
       case "costOfGoodsSold":
         data = await getCostOfGoodsSoldReport(filters);
         summary = calculateCOGSSummary(data);
@@ -1124,13 +1131,14 @@ export async function GET(request, { params }) {
           : vouchers;
         break;
       }
+      // One row per voucher line, one SQL statement (lib/reports/materialLines.js)
       case "materialProduction":
-        data = await getMaterialProductionReport(filters);
-        summary = calculateMaterialProductionSummary(data);
+        data = await getMaterialLines(8, filters);
+        summary = materialLinesSummary(data);
         break;
       case "materialIssuance":
-        data = await getMaterialIssuanceReport(filters);
-        summary = calculateMaterialIssuanceSummary(data);
+        data = await getMaterialLines(7, filters);
+        summary = materialLinesSummary(data);
         break;
       case "materialTransfer":
         data = await getMaterialTransferReport(filters);
@@ -9313,212 +9321,6 @@ function calculateOrderQCSummary(data) {
   };
 }
 
-async function getMaterialProductionReport(filters) {
-  const where = {
-    tran_code: 8, // Production transaction code
-    dated: {
-      gte: filters.dateFrom ? new Date(filters.dateFrom) : undefined,
-      lte: filters.dateTo ? new Date(filters.dateTo) : undefined,
-    },
-  };
-
-  const whereTransactions = {};
-
-  if (filters.processOrder) {
-    // Process order ref (lib/manufacturing/processOrderRef.js)
-    Object.assign(where, poWhere(parseInt(filters.processOrder)));
-  }
-
-  if (filters.salesOrder) {
-    where.so_no = parseInt(filters.salesOrder);
-  }
-
-  if (filters.batchNo) {
-    where.rmk3 = filters.batchNo.toString();
-  }
-
-  if (filters.item) {
-    whereTransactions.itcd = parseInt(filters.item);
-  }
-
-  const transactions = await prisma.transactionsMaster.findMany({
-    where,
-    include: {
-      godownDetails: true,
-      transactions: {
-        where: whereTransactions,
-        include: {
-          itemDetails: true,
-          godownDetails: true,
-        },
-      },
-    },
-    orderBy: {
-      dated: "desc",
-    },
-  });
-
-  // Enrich with production plan data if available
-  const enrichedData = await Promise.all(
-    transactions.map(async (t) => {
-      let productionPlan = null;
-      let productionItem = null;
-      let batchNo = t.rmk3;
-
-      // Get production plan details if process order exists
-      if (poRefOf(t)) {
-        productionPlan = await prisma.productionPlanMaster.findFirst({
-          where: { id: parseInt(poRefOf(t)) || -1 },
-          include: {
-            item: true,
-          },
-        });
-
-        if (productionPlan?.item) {
-          productionItem = productionPlan.item;
-        }
-
-        // Get batch from quality master if available
-        if (!batchNo && productionPlan) {
-          const qualityRecord = await prisma.qualityMaster.findFirst({
-            where: {
-              proc_ord_no: productionPlan.id,
-            },
-            select: {
-              batch_no: true,
-            },
-          });
-          if (qualityRecord?.batch_no) {
-            batchNo = qualityRecord.batch_no;
-          }
-        }
-      }
-
-      const totalQty = t.transactions.reduce((sum, line) => sum + (line.qty || 0), 0);
-      const totalAmount = t.transactions.reduce((sum, line) => sum + (line.amount || 0), 0);
-
-      return {
-        ...t,
-        productionPlan,
-        production_item: productionItem,
-        batch_no: batchNo,
-        process_order_no: poRefOf(t),
-        sales_order_no: t.so_no || productionPlan?.sale_ord_no, // the plan stores the Sale Order no itself
-        actual_yield_qty: totalQty,
-        total_amount: totalAmount,
-      };
-    })
-  );
-
-  return enrichedData;
-}
-
-function calculateMaterialProductionSummary(data) {
-  const totalTransactions = data.length;
-  const totalYieldQty = data.reduce((sum, t) => sum + t.actual_yield_qty, 0);
-  const totalAmount = data.reduce((sum, t) => sum + (t.total_amount || 0), 0);
-
-  return {
-    total_transactions: totalTransactions,
-    total_yield_qty: totalYieldQty,
-    total_amount: totalAmount,
-  };
-}
-
-async function getMaterialIssuanceReport(filters) {
-  const where = {
-    tran_code: 7, // Issuance transaction code
-    dated: {
-      gte: filters.dateFrom ? new Date(filters.dateFrom) : undefined,
-      lte: filters.dateTo ? new Date(filters.dateTo) : undefined,
-    },
-  };
-
-  const whereTransactions = {};
-
-  if (filters.processOrder) {
-    // Process order ref (lib/manufacturing/processOrderRef.js)
-    Object.assign(where, poWhere(parseInt(filters.processOrder)));
-  }
-
-  if (filters.salesOrder) {
-    where.so_no = parseInt(filters.salesOrder);
-  }
-
-  if (filters.item) {
-    whereTransactions.itcd = parseInt(filters.item);
-  }
-
-  const transactions = await prisma.transactionsMaster.findMany({
-    where,
-    include: {
-      godownDetails: true,
-      transactions: {
-        where: whereTransactions,
-        include: {
-          itemDetails: true,
-          godownDetails: true,
-        },
-      },
-    },
-    orderBy: {
-      dated: "desc",
-    },
-  });
-
-  // Enrich with production plan data if available
-  const enrichedData = await Promise.all(
-    transactions.map(async (t) => {
-      let productionPlan = null;
-      let issuedItems = [];
-
-      // Get all issued items
-      if (t.transactions.length > 0) {
-        issuedItems = t.transactions.map(tran => tran.itemDetails);
-      }
-
-      // Get production plan details if process order exists
-      // The process order (lib/manufacturing/processOrderRef.js) is an id only
-      // when numeric — a direct issue carries "CLEANING" / "LAB QC" in rmk5
-      // (Direct Material Issuance Cost), which made parseInt NaN.
-      const poRef = poRefOf(t);
-      if (/^\d+$/.test(String(poRef ?? "").trim())) {
-        productionPlan = await prisma.productionPlanMaster.findFirst({
-          where: { id: parseInt(poRef, 10) },
-        });
-      }
-
-      const totalQty = t.transactions.reduce((sum, line) => sum + (line.qty || 0), 0);
-      const totalAmount = t.transactions.reduce((sum, line) => sum + (line.amount || 0), 0);
-
-      return {
-        ...t,
-        productionPlan,
-        issued_items: issuedItems,
-        issued_item: issuedItems[0] || null, // First item for main view
-        process_order_no: poRefOf(t),
-        sales_order_no: t.so_no || productionPlan?.sale_ord_no, // the plan stores the Sale Order no itself
-        issued_qty: totalQty,
-        total_amount: totalAmount,
-      };
-    })
-  );
-
-  return enrichedData;
-}
-
-function calculateMaterialIssuanceSummary(data) {
-  const totalTransactions = data.length;
-  const totalIssuedQty = data.reduce((sum, t) => sum + t.issued_qty, 0);
-  const totalAmount = data.reduce((sum, t) => sum + (t.total_amount || 0), 0);
-
-  return {
-    total_transactions: totalTransactions,
-    total_issued_qty: totalIssuedQty,
-    total_amount: totalAmount,
-  };
-}
-
 async function getMaterialTransferReport(filters) {
   try {
     const {
@@ -11476,6 +11278,9 @@ export async function getStockActivityWithRateReport(filters = {}) {
         production_plant_rate,
         production_plant_amount,
         production_cost_source,          // 'pce' | 'opening_rate' | 'weighted_avg' | 'no_cost'
+        // What the Blended Rate is worked out from (Rate Build-up report)
+        total_qty_for_rate,
+        total_value_for_rate,
         ...(lp ? {
           linked_production_item: lp.plant_item,
           linked_production_qty,
@@ -11523,6 +11328,8 @@ export async function getStockActivityWithRateReport(filters = {}) {
       };
       // Read by getCostOfGoodsSoldReport; not enumerable, so never in the JSON.
       Object.defineProperty(row, "landedRateByCat", { value: landedRateByCat, enumerable: false });
+      // Read by the Rate Build-up report (lib/reports/rateBuildup.js)
+      if (lp) Object.defineProperty(row, "linkedByMaterial", { value: lp.byMaterial, enumerable: false });
       return row;
     };
     let enrichedResults = allRows.map(enrichRow);

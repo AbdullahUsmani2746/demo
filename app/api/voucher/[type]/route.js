@@ -69,6 +69,7 @@ import { guardedSave } from "@/lib/voucher/saveGuard";
 import { approvalGate, runApprovedRequest } from "@/lib/approvals/rules";
 import { deletionCallAllowed } from "@/lib/approvals/deletions";
 import { getCashBankMacnos } from "@/lib/accounts/partyMacnos";
+import { applyMaterialUsedFor } from "@/lib/manufacturing/materialUsedFor";
 import { feature } from "@/lib/features/server";
 import { SERVICE_TANKER_OFFICIAL_FEATURE } from "@/lib/service/serviceInvoice";
 import { markGrnDirectRates } from "@/lib/grn/directRate";
@@ -1446,6 +1447,9 @@ async function createVoucher(req, { params, actingSession = null, parsedBody = n
     // Sub Accounts (feature "vouchers.subAccounts"): off → none written; on → checked, and required where set up
     const subAccountError = await applySubAccounts({ tranCode: tran_code, lines, deductions });
     if (subAccountError) return NextResponse.json({ message: subAccountError }, { status: 422 });
+    // Material Issue "Used For (A/c)" (feature "materialIssue.usedForAccount"): off → none written
+    const usedForError = await applyMaterialUsedFor({ type, lines });
+    if (usedForError) return NextResponse.json({ message: usedForError }, { status: 422 });
 
     const isLocked = await checkAccountLock(master?.pycd);
 
@@ -1996,6 +2000,9 @@ async function updateVoucher(req, { params, actingSession = null, parsedBody = n
     // Sub Accounts: off → a line keeps only the sub account it was saved with
     const subAccountError = await applySubAccounts({ tranCode: tran_code, lines, deductions, storedTranId: putTranId });
     if (subAccountError) return NextResponse.json({ message: subAccountError }, { status: 422 });
+    // Used For (A/c): off → a line keeps only an account the stored issue already had
+    const usedForError = await applyMaterialUsedFor({ type, lines, storedTranId: putTranId });
+    if (usedForError) return NextResponse.json({ message: usedForError }, { status: 422 });
 
     const isLocked = await checkAccountLock(master?.pycd);
 

@@ -1554,6 +1554,18 @@ const DataViewModal = ({ data, type, isOpen, onClose, allData = [], currentIndex
     const showSlip =
       ["payment", "receipt"].includes(callType || type) &&
       items.some((i) => String(i.narration5 ?? "").trim() !== "");
+    // Material Consumption: the account each line was used for (record only;
+    // feature "materialIssue.usedForAccount" — lines saved with one keep it).
+    // Automatic issues (rmk1 AUTO_…) carry a stock account there, not a use.
+    const showUsedFor =
+      (callType || type) === "materialIssue" &&
+      !String(data?.rmk1 || "").startsWith("AUTO") &&
+      items.some((i) => i.acnoDetails?.acname || i.acno);
+    const usedFor = (i) => {
+      const no = i.acnoDetails?.acno ?? (typeof i.acno === "object" ? i.acno?.value : i.acno);
+      const name = i.acnoDetails?.acname || (typeof i.acno === "object" ? i.acno?.label : "");
+      return no || name ? `${no ?? ""}${no && name ? " · " : ""}${name || ""}` : "—";
+    };
     const th ="px-2.5 py-2 text-left text-[11.5px] font-bold uppercase tracking-wider text-primary-foreground";
     const td = "px-2.5 py-2.5 align-top";
     const num = "text-right tabular-nums";
@@ -1582,6 +1594,7 @@ const DataViewModal = ({ data, type, isOpen, onClose, allData = [], currentIndex
                 </>
               )}
               {showSlip && <th className={th}>Slip #</th>}
+              {showUsedFor && <th className={th}>Used For (A/c)</th>}
               {showAmount && <th className={`${th} text-right`}>Amount</th>}
               {showTaxes && <th className={th}>Taxes</th>}
             </tr>
@@ -1635,6 +1648,7 @@ const DataViewModal = ({ data, type, isOpen, onClose, allData = [], currentIndex
                   {showSlip && (
                     <td className={td} data-label="Slip #">{String(item.narration5 ?? "").trim() || "—"}</td>
                   )}
+                  {showUsedFor && <td className={td} data-label="Used For">{usedFor(item)}</td>}
                   {showAmount && (
                     <td className={`${td} ${num} font-semibold`} data-label="Amount">{formatCurrency(amount)}</td>
                   )}
@@ -1682,6 +1696,7 @@ const DataViewModal = ({ data, type, isOpen, onClose, allData = [], currentIndex
                   </>
                 )}
                 {showSlip && <td className={`${td} vv-empty`} />}
+                {showUsedFor && <td className={`${td} vv-empty`} />}
                 {showAmount && <td className={`${td} ${num}`} data-label="Amount">{formatCurrency(totals.amount)}</td>}
                 {showTaxes && <td className={`${td} vv-empty`} />}
               </tr>

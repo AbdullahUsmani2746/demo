@@ -10974,6 +10974,25 @@ export const VOUCHER_CONFIG = {
         type: "number",
         required: true,
       },
+      // Where the material is used — an account from the chart of accounts
+      // (record only: a Material Issue posts no amounts). Stock still leaves
+      // the header godown. Server: lib/manufacturing/materialUsedFor.js.
+      {
+        name: "acname",
+        formName: "acno",
+        label: "Used For (A/c)",
+        type: "select",
+        options: "accounts",
+        apiEndpoint: journalAccountsEndpoint,
+        nameKeys: ["acno", "acname"],
+        valueKey: "acno",
+        wide: true,
+        noBalance: true, // record only — no "Balance …" line under it
+        // Settings → Features "materialIssue.usedForAccount"; a saved issue that
+        // already names one keeps the column while the feature is off.
+        feature: "materialIssue.usedForAccount",
+        featureKeep: (saved) => (saved?.lines || saved?.transactions || []).some?.((l) => l?.acno),
+      },
       { name: "narration3", label: "Narration", type: "text" },
     ],
     totals: {
