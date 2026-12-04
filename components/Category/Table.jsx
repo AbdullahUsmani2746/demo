@@ -112,21 +112,15 @@ import axios from "axios";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useFeatures } from "@/hooks/useFeatures";
 import { createPortal } from "react-dom";
-import { generateVoucherPDF } from "@/components/Template/Payment"; // Update path as needed
 import { generateUnifiedPDF } from "../Template/UnifiedReport";
-import { generateSalesOrderPDF } from "../Template/SalesOrder";
 import { toast } from "sonner";
 import ManualNoCell from "./ManualNoCell";
 import HeaderEditDialog from "./HeaderEditDialog";
 import { HEADER_EDIT_FEATURE, headerEditFields } from "@/lib/vouchers/headerEdit";
 import { INVOICED_EDIT_FEATURE, INVOICED_GODOWN_EDIT_FEATURE, LEGACY_SERIES } from "@/lib/invoicing/kinds";
-import { generateDispatchNotePDF } from "../Template/Dispatch";
-import { generateDeliveryNotePDF } from "../Template/DeliveryNote";
-import { generateRequisitionNotePDF } from "../Template/RequistNote";
-import { generateGRNPDF } from "../Template/Grn";
 import { useSession } from "next-auth/react";
-import { generatePurchaseOrderPDF } from "../Template/PurchaseOrderNew";
-import { PDFDocument } from "pdf-lib";
+import { buildRowDocument, mergeDocuments, printBlob, SALE_INVOICE_LISTS } from "./printDocuments";
+import { inPrintBatch, PRINT_CANCELLED } from "@/lib/officialPrint";
 import { useCurrency } from "@/context/CurrencyContext";
 import { useCompany } from "@/context/CompanyContext";
 import { companyShortName } from "@/lib/companyName";
@@ -161,7 +155,6 @@ import {
 } from "@tanstack/react-query";
 import { generateSalesTaxInvoicePDF } from "../Template/SalesTaxInvoice";
 import { generateCommercialInvoicePDF } from "../Template/CommercialInvoice";
-import { generateProductionPlan } from "../Template/ProductionPlan";
 import { orderTypeOf, NO_GODOWN_OPTION } from "@/lib/orders/saleOrderApprovalRules";
 
 // Custom debounce hook
@@ -2964,447 +2957,159 @@ const PendingInvoiceModal = ({ isOpen, onClose, onSuccess, type }) => {
   );
 };
 
-// Bulk Print Preview Modal Component
-const BulkPrintPreviewModal = ({
-  isOpen,
-  onClose,
-  printData,
-  printType,
-  documentType,
-  currency,
-  company,
-}) => {
+// Bulk Print Preview — the ticked rows' documents, already made by
+// buildRowDocument (printDocuments.js), one at a time, with print / download
+// of the current one or of all of them as one PDF.
+const BulkPrintPreviewModal = ({ documents, onClose }) => {
+  const [index, setIndex] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const current = documents[index];
+  const count = documents.length;
 
-
-
-
-
-
-  const [currentDocIndex, setCurrentDocIndex] = useState(0);
-  const [pdfUrls, setPdfUrls] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const currentDoc = printData[currentDocIndex];
-
-  useEffect(() => {
-
-
-
-    if (isOpen && printData && printData.length > 0) {
-
-      generateAllPDFs();
-    } else {
-
-
-    }
-  }, [isOpen, printData]);
-
-  const generateAllPDFs = async () => {
-    setLoading(true);
+  const allAsOne = async (fn) => {
+    setBusy(true);
     try {
-      const urls = [];
-
-      for (const item of printData) {
-        try {
-          const { data, type: dataType } = item;
-          let pdfDoc;
-
-
-          // Get transaction code
-          const tranCode = data.tran_code || data.order_catagory;
-
-
-          // Generate PDF based on transaction type and print type
-          switch (tranCode) {
-            // Financial Vouchers - Payment, Receipt, Journal
-            case 1: // Receipt
-            case 2: // Payment
-            case 3: // Journal.
-              try {
-
-
-                // Check if data has required structure
-                if (!data || !data.transactions) {
-                  console.error("Invalid voucher data structure:", data);
-                  throw new Error("Invalid voucher data structure");
-                }
-
-                // Ensure data is properly formatted for PDF generation
-                const formattedData = {
-                  ...data,
-                  // Ensure required fields are present
-                  vr_no: data.vr_no || "N/A",
-                  dated: data.dated || new Date().toISOString(),
-                  transactions: data.transactions || [],
-                };
-
-                pdfDoc = await generateVoucherPDF(
-                  formattedData,
-                  company,
-                  currency,
-                );
-
-              } catch (pdfError) {
-                console.error("Voucher PDF generation failed:", pdfError);
-
-                // Fallback: Create a simple PDF
-                // pdfDoc = await generateSimpleVoucherPDF(data);
-              }
-              break;
-
-            // Purchase Operations
-            case 4: // Purchase Order
-              if (printType === "purchase") {
-                pdfDoc = await generatePurchaseOrderPDF({
-                  data: [data],
-                  company,
-                  currency,
-                });
-              } else {
-                pdfDoc = await generateVoucherPDF(data, company, currency);
-              }
-              break;
-
-            // Sale Operations
-            case 6: // Sale Order / Sale / Dispatch
-              if (printType === "commercialInvoice" && documentType === "dispatchEdit") {
-                pdfDoc = await generateDeliveryNotePDF(data, null, currency, company);
-              } else if (documentType === "dispatchEdit") {
-                pdfDoc = await generateDeliveryNotePDF(data, null, currency, company, "preview");
-              } else if (printType === "sales") {
-                pdfDoc = await generateSalesTaxInvoicePDF({
-                  voucher: data,
-                  companyData: company,
-                  currencyData: currency
-                });
-              } else if (printType === "delivery") {
-                const mappedData = prepareVoucherForPDF(data, "delivery");
-                pdfDoc = generateUnifiedPDF(mappedData, company);
-              } else if (printType === "commission") {
-                const mappedData = prepareVoucherForPDF(data, "commission");
-                pdfDoc = generateUnifiedPDF(mappedData, company);
-              } else if (documentType === "sale" || documentType === "saleTax") {
-                pdfDoc = await generateSalesTaxInvoicePDF({
-                  voucher: data,
-                  companyData: company,
-                  currencyData: currency
-                });
-              } else {
-                pdfDoc = await generateSalesOrderPDF({
-                  data: [data],
-                  company,
-                  currency,
-                });
-              }
-              break;
-
-            // Return Operations
-            case 9: // Purchase Return
-            case 10: // Sale Return
-              pdfDoc = await generateVoucherPDF(data, company, currency);
-              break;
-
-            // Inventory Operations
-            case 1000: // GRN/Dispatch
-              pdfDoc = await generateVoucherPDF(data, company, currency);
-              break;
-
-            // Default case - try voucher PDF
-            default:
-              pdfDoc = await generateVoucherPDF(data, company, currency);
-              break;
-          }
-
-          if (pdfDoc) {
-            // Convert to blob and create URL
-            const pdfBlob = await pdfDoc.output("blob");
-            const url = URL.createObjectURL(pdfBlob);
-            urls.push(url);
-
-          } else {
-            urls.push(null);
-          }
-        } catch (error) {
-          console.error(`Failed to generate PDF for document:`, error);
-          urls.push(null);
-        }
-      }
-
-      setPdfUrls(urls);
+      await fn(await mergeDocuments(documents.map((d) => d.doc)));
     } catch (error) {
-      console.error("Failed to generate PDFs:", error);
-      toast.error("Failed to generate print previews");
+      console.error("Bulk print merge failed:", error);
+      toast.error("Could not join the documents into one PDF");
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  const handlePrintAll = async () => {
-    const validUrls = pdfUrls.filter(Boolean);
-    if (validUrls.length === 0) {
-      toast.error("No documents available to print");
-      return;
-    }
+  const printAll = () =>
+    allAsOne(async (blob) => {
+      const opened = printBlob(blob, `Documents_${count}.pdf`);
+      if (!opened) toast.info("Pop-ups are blocked — the documents were saved as one PDF instead");
+    });
 
-    try {
-      toast.loading("Merging documents...");
-
-      // Fetch all PDF bytes
-      const pdfBytesArray = await Promise.all(
-        validUrls.map((url) => fetch(url).then((r) => r.arrayBuffer()))
-      );
-
-      // Merge into one PDF using pdf-lib
-      const mergedPdf = await PDFDocument.create();
-      for (const bytes of pdfBytesArray) {
-        const srcDoc = await PDFDocument.load(bytes);
-        const copiedPages = await mergedPdf.copyPages(srcDoc, srcDoc.getPageIndices());
-        copiedPages.forEach((page) => mergedPdf.addPage(page));
-      }
-
-      const mergedBytes = await mergedPdf.save();
-      const blob = new Blob([mergedBytes], { type: "application/pdf" });
-      const mergedUrl = URL.createObjectURL(blob);
-
-      toast.dismiss();
-
-      // Open single window and print
-      const printWindow = window.open(mergedUrl, "_blank");
-      if (!printWindow) {
-        toast.error("Popup blocked. Please allow popups and try again.");
-        URL.revokeObjectURL(mergedUrl);
-        return;
-      }
-
-      printWindow.onload = () => {
-        printWindow.focus();
-        printWindow.print();
-        printWindow.onafterprint = () => {
-          printWindow.close();
-          URL.revokeObjectURL(mergedUrl);
-        };
-      };
-
-      toast.success(`Printing ${validUrls.length} document(s) as one PDF`);
-    } catch (error) {
-      toast.dismiss();
-      console.error("Print all failed:", error);
-      toast.error("Failed to merge documents for printing");
-    }
-  };
-
-  const handleDownloadAll = async () => {
-    let downloadCount = 0;
-    for (let i = 0; i < pdfUrls.length; i++) {
-      if (pdfUrls[i]) {
-        const link = document.createElement("a");
-        link.href = pdfUrls[i];
-        const docName =
-          printData[i]?.vr_no || printData[i]?.order_no || `document-${i + 1}`;
-        link.setAttribute("download", `${printType}-${docName}.pdf`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        downloadCount++;
-
-        // Small delay between downloads
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-    toast.success(`Downloaded ${downloadCount} documents`);
-  };
-
-  const handlePrintCurrent = () => {
-    if (pdfUrls[currentDocIndex]) {
-      const printWindow = window.open(pdfUrls[currentDocIndex]);
-      printWindow.onload = () => {
-        printWindow.print();
-      };
-    }
-  };
-
-  const handleDownloadCurrent = () => {
-    if (pdfUrls[currentDocIndex]) {
-      const link = document.createElement("a");
-      link.href = pdfUrls[currentDocIndex];
-      const docName =
-        currentDoc?.vr_no ||
-        currentDoc?.order_no ||
-        `document-${currentDocIndex + 1}`;
-      link.setAttribute("download", `${printType}-${docName}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    }
-  };
-
-  if (!isOpen) return null;
+  const downloadAll = () =>
+    allAsOne(async (blob) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Documents_${count}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    });
 
   return createPortal(
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-        onClick={onClose}
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 backdrop-blur-sm sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="flex h-[95vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl bg-background shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
       >
-        <motion.div
-          initial={{ scale: 0.95, opacity: 0, y: 20 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.95, opacity: 0, y: 20 }}
-          transition={{ type: "spring", duration: 0.5 }}
-          className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl h-[95vh] flex flex-col"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Header */}
-          <div className="bg-primary px-6 py-4 text-white flex justify-between items-center">
-            <div>
-              <h2 className="text-xl font-bold">Bulk Print Preview</h2>
-              <p className="text-sm opacity-90">
-                Document {currentDocIndex + 1} of {printData.length}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                onClick={handlePrintCurrent}
-                disabled={loading || !pdfUrls[currentDocIndex]}
-                className="bg-white text-primary hover:bg-gray-100"
-              >
-                <Printer className="h-4 w-4 mr-2" />
-                Print Current
-              </Button>
-              <Button
-                onClick={handleDownloadCurrent}
-                disabled={loading || !pdfUrls[currentDocIndex]}
-                variant="outline"
-                className="border-white text-white hover:bg-white/20"
-              >
-                <Download className="h-4 w-4 mr-2" />
-                Download Current
-              </Button>
-              <Button
-                onClick={handlePrintAll}
-                disabled={loading || pdfUrls.length === 0}
-                className="bg-green-600 hover:bg-green-700 text-white"
-              >
-                <Printer className="h-4 w-4 mr-2" />
-                Print All ({printData.length})
-              </Button>
-              <Button
-                onClick={handleDownloadAll}
-                disabled={loading || pdfUrls.length === 0}
-                variant="outline"
-                className="border-blue-300 text-blue-700 hover:bg-blue-50"
-              >
-                <Download className="h-4 w-4 mr-2" />
-                Download All
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={onClose}
-                className="text-white hover:bg-white/20"
-              >
-                <X className="h-5 w-5" />
-              </Button>
-            </div>
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-primary px-4 py-3 text-primary-foreground">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold">Bulk Print Preview</h2>
+            <p className="truncate text-sm opacity-90">{current?.title}</p>
           </div>
-
-          {/* Navigation */}
-          <div className="bg-gray-100 px-6 py-3 flex justify-between items-center">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              onClick={() =>
-                setCurrentDocIndex((prev) => Math.max(0, prev - 1))
-              }
-              disabled={currentDocIndex === 0}
-              variant="outline"
+              size="sm"
+              onClick={() => printBlob(current.doc.output("blob"), current.fileName)}
+              className="bg-white text-primary hover:bg-gray-100"
             >
-              <ChevronLeft className="h-4 w-4 mr-2" />
-              Previous
+              <Printer className="mr-2 h-4 w-4" />
+              Print this
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => current.doc.save(current.fileName)}
+              className="border-white bg-transparent text-white hover:bg-white/20"
+            >
+              <Download className="mr-2 h-4 w-4" />
+              Download this
+            </Button>
+            <Button
+              size="sm"
+              onClick={printAll}
+              disabled={busy}
+              className="bg-green-600 text-white hover:bg-green-700"
+            >
+              {busy ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+              Print all ({count})
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={downloadAll}
+              disabled={busy}
+              className="border-white bg-transparent text-white hover:bg-white/20"
+            >
+              <Download className="mr-2 h-4 w-4" />
+              Download all (one PDF)
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onClose}
+              className="text-white hover:bg-white/20"
+              aria-label="Close"
+            >
+              <X className="h-5 w-5" />
+            </Button>
+          </div>
+        </div>
 
-            <div className="flex items-center gap-4">
-              <span className="font-medium">
-                {currentDocIndex + 1} / {printData.length}
-              </span>
-              <div className="flex gap-1">
-                {printData.map((_, index) => (
+        {/* Navigation */}
+        <div className="flex items-center justify-between gap-2 border-b bg-muted px-4 py-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIndex((i) => Math.max(0, i - 1))}
+            disabled={index === 0}
+          >
+            <ChevronLeft className="h-4 w-4 sm:mr-2" />
+            <span className="hidden sm:inline">Previous</span>
+          </Button>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="text-sm font-medium">
+              {index + 1} / {count}
+            </span>
+            {count <= 30 && (
+              <div className="hidden flex-wrap gap-1 sm:flex">
+                {documents.map((d, i) => (
                   <button
-                    key={index}
-                    onClick={() => setCurrentDocIndex(index)}
-                    className={`w-3 h-3 rounded-full ${index === currentDocIndex ? "bg-primary" : "bg-gray-400"
-                      }`}
+                    key={d.fileName + i}
+                    title={d.title}
+                    onClick={() => setIndex(i)}
+                    className={`h-3 w-3 rounded-full ${i === index ? "bg-primary" : "bg-gray-400"}`}
                   />
                 ))}
               </div>
-            </div>
-
-            <Button
-              onClick={() =>
-                setCurrentDocIndex((prev) =>
-                  Math.min(printData.length - 1, prev + 1),
-                )
-              }
-              disabled={currentDocIndex === printData.length - 1}
-              variant="outline"
-            >
-              Next
-              <ChevronRight className="h-4 w-4 ml-2" />
-            </Button>
-          </div>
-
-          {/* PDF Preview */}
-          <div className="flex-1 p-4 bg-gray-100">
-            {loading ? (
-              <div className="flex items-center justify-center h-full">
-                <div className="text-center">
-                  <RefreshCw className="h-8 w-8 animate-spin mx-auto mb-2 text-primary" />
-                  <p>
-                    Generating PDFs... ({currentDocIndex + 1}/{printData.length}
-                    )
-                  </p>
-                </div>
-              </div>
-            ) : pdfUrls[currentDocIndex] ? (
-              <iframe
-                src={pdfUrls[currentDocIndex]}
-                className="w-full h-full border rounded-lg bg-white"
-                title={`Print Preview ${currentDocIndex + 1}`}
-              />
-            ) : (
-              <div className="flex items-center justify-center h-full">
-                <p className="text-gray-500">Failed to load PDF</p>
-              </div>
             )}
           </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIndex((i) => Math.min(count - 1, i + 1))}
+            disabled={index === count - 1}
+          >
+            <span className="hidden sm:inline">Next</span>
+            <ChevronRight className="h-4 w-4 sm:ml-2" />
+          </Button>
+        </div>
 
-          {/* Document Info */}
-          <div className="bg-white border-t px-6 py-3">
-            <div className="flex justify-between items-center text-sm">
-              <div>
-                <span className="font-medium">Document ID: </span>
-                <span>
-                  {currentDoc?.vr_no || currentDoc?.order_no || "N/A"}
-                </span>
-              </div>
-              <div>
-                <span className="font-medium">Type: </span>
-                <span>{printType}</span>
-              </div>
-              <div>
-                <span className="font-medium">Date: </span>
-                <span>
-                  {currentDoc?.dated
-                    ? formatDateTime12Hr(currentDoc.dated, ["saleOrder", "saleOrderView"].includes(type))
-                    : "N/A"}
-                </span>
-              </div>
-            </div>
-          </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>,
+        {/* Document */}
+        <div className="flex-1 bg-muted p-2 sm:p-4">
+          <iframe
+            key={current?.url}
+            src={current?.url}
+            className="h-full w-full rounded-lg border bg-white"
+            title={current?.title || "Print preview"}
+          />
+        </div>
+      </div>
+    </div>,
     document.body,
   );
 };
@@ -3535,9 +3240,8 @@ export default function VoucherTable({
   // Bulk printing states
   const [selectedRows, setSelectedRows] = useState([]);
   const [bulkPrinting, setBulkPrinting] = useState(false);
-  const [bulkPrintPreviewOpen, setBulkPrintPreviewOpen] = useState(false);
-  const [bulkPrintData, setBulkPrintData] = useState([]);
-  const [bulkPrintType, setBulkPrintType] = useState("");
+  // Bulk Preview: the documents made for the ticked rows (open while non-empty)
+  const [bulkPrintDocs, setBulkPrintDocs] = useState([]);
   const [multiFilters, setMultiFilters] = useState({});
 
   // ✅ Fulfillment progress modal state (universal — SO, PO, Req, Dispatch, GRN, Transfer)
@@ -3878,629 +3582,143 @@ export default function VoucherTable({
     }
   }, [data, isLoading, type]);
 
-  // Prepare voucher data for PDF
-  const prepareVoucherForPDF = (voucher, documentType = "sales") => {
-    const customer = {
-      name: voucher.acno?.acname || "Unknown",
-      strn: "Not Available",
-      ntn: "Not Available",
-      address: voucher.godownDetails?.godown || "Not Provided",
-    };
+  // ── Printing ─────────────────────────────────────────────────────────────
+  // Every print — the row's Print button, Bulk Print and Bulk Preview — makes
+  // the row's document through buildRowDocument (printDocuments.js), so one
+  // row or many always print the same document.
+  const printContext = (printType = "document") => ({
+    listType: type, printType, session, company, currency,
+  });
+  const printErrorText = (err) =>
+    err?.response?.data?.message || err?.message || "Could not make the document";
 
-    const entries =
-      voucher.transactions
-        ?.filter((t) => t.sub_tran_id !== 3)
-        .map((t, idx) => {
-          const itemName =
-            t.itemDetails?.item || t.acnoDetails?.acname || "Unknown";
-          const batchNo = t.chno || "-";
-          const qty = t.qty ?? 0;
-          const unit =
-            voucher.tran_code === 1 || voucher.tran_code === 2 ? "" : "KG";
-          const rate = t.rate ?? (t.damt || t.camt || 0);
-          const amount =
-            voucher.tran_code === 1 || voucher.tran_code === 2
-              ? t.damt || t.camt || 0
-              : (t.qty ?? 0) * (t.rate ?? 0);
-
-          if (documentType === "delivery") {
-            return [
-              idx + 1,
-              itemName,
-              batchNo,
-              `${t.no_of_pack}x${t.qty_per_pack}=${qty}`,
-            ];
-          }
-
-          return [idx + 1, itemName, batchNo, qty, unit, rate, amount];
-        }) || [];
-
-    const totalAmount = entries.reduce(
-      (acc, row) => acc + (row.at(-1) || 0),
-      0,
-    );
-
-    const totalSalesTax =
-      voucher.transactions
-        ?.filter((t) => t.sub_tran_id !== 3)
-        .reduce((acc, t) => {
-          const amount =
-            voucher.tran_code === 1 || voucher.tran_code === 2
-              ? t.damt || t.camt || 0
-              : (t.qty ?? 0) * (t.rate ?? 0);
-          const taxRate = (t.st_rate ?? 0) + (t.additional_tax ?? 0);
-          return acc + amount * (taxRate / 100);
-        }, 0) || 0;
-
-    const grandTotal = totalAmount + totalSalesTax;
-
-    const totals = {
-      amount: totalAmount,
-      tax: { label: "SALES TAX", value: totalSalesTax },
-      grandTotal: { label: "GRAND TOTAL", value: grandTotal },
-    };
-
-    const invoice = {
-      number: voucher.invoice_no || `INV-${voucher.vr_no}`,
-      date: voucher.dated
-        ? new Date(voucher.dated).toLocaleDateString("en-GB")
-        : new Date().toLocaleDateString("en-GB"),
-      po: "-",
-      dueDate: "30 Days",
-    };
-
-    return {
-      dated: voucher.dated,
-      tran_code: voucher.tran_code,
-      vr_no: voucher.vr_no,
-      userId: voucher.userId,
-      rmk: voucher.rmk,
-      rmk1: voucher.rmk1,
-      transactions: voucher.transactions,
-      acno: voucher.acno,
-      documentType,
-      customer,
-      entries,
-      totals,
-      invoice,
-    };
-  };
-
-  // Handle bulk print
-  const handleBulkPrint = async (printType, rows = []) => {
-    const rowsToUse = rows.length > 0 ? rows : selectedRows;
-    console.log("Selected Rows: ", rowsToUse);
-    if (rowsToUse.length === 0) {
-      toast.warning("Please select at least one record to print");
-      return;
-    }
-
-    setBulkPrinting(true);
-    try {
-      const promises = rowsToUse.map(async (id) => {
+  // The ticked rows, in the order the list shows them, made one by one (the
+  // official / unofficial question is asked once for the whole batch).
+  const buildSelectedDocuments = async (printType) => {
+    const ticked = new Set(selectedRows);
+    const entries = data.filter((e) => ticked.has(e.tran_id || e.id));
+    const problems = [];
+    const gone = selectedRows.length - entries.length;
+    if (gone > 0) problems.push(`${gone} ticked row(s) are no longer in the list (filter changed)`);
+    const docs = [];
+    await inPrintBatch(async () => {
+      for (const entry of entries) {
+        const label = entry.vr_no || entry.order_no || entry.dispatch_no || entry.tran_id;
+        if (!canPrintEntry(entry)) {
+          problems.push(`${label}: this entry has no printed document`);
+          continue;
+        }
         try {
-          let apiUrl = "";
-
-          if (type === "requisition") {
-            apiUrl = `/api/material/requisition/${id}`;
-          }
-
-          // Determine API based on table type
-          if (["purchaseOrder", "saleOrder", "serviceOrder"].includes(type)) {
-            apiUrl = `/api/orders/getById?id=${id}`;
-          } else if (type === "grn" || type === "dispatch") {
-            apiUrl = `/api/material/getById?id=${id}`;
-          } else {
-            // dispatchEdit and other vouchers
-            apiUrl = `/api/voucher/getById?id=${id}`;
-          }
-
-          const response = await axios.get(apiUrl);
-          return {
-            data: response.data.data,
-            id: id,
-          };
-        } catch (error) {
-          console.error(`Failed to fetch data for ID ${id}:`, error);
-          return null;
+          docs.push({ ...(await buildRowDocument(entry, printContext(printType))), entry });
+        } catch (err) {
+          if (err?.message === PRINT_CANCELLED) throw err;
+          console.error(`Print failed for ${label}:`, err);
+          problems.push(`${label}: ${printErrorText(err)}`);
         }
+      }
+    });
+    if (problems.length) {
+      toast.warning(`${problems.length} of ${selectedRows.length} not printed`, {
+        description: problems.slice(0, 5).join("\n") + (problems.length > 5 ? `\n… and ${problems.length - 5} more` : ""),
+        duration: 10_000,
       });
-
-      const results = await Promise.all(promises);
-      const validData = results.filter((item) => item !== null);
-
-      if (validData.length === 0) {
-        toast.error("No valid data found for printing");
-        return;
-      }
-
-      // Generate PDFs for all selected documents
-      for (const item of validData) {
-        const { data } = item;
-
-        let pdfDoc;
-        let fileName = "";
-
-        // Determine document type and generate appropriate PDF
-        const tranCode = data.tran_code || data.order_catagory;
-
-        if (tranCode === 1000 || type === "requisition" || type === "requisitionTransfer" || type === "requisitionFGTransfer" || type === "dispatchTransfer" || type === "productionPlan") {
-          pdfDoc = await generateRequisitionNotePDF(data, session, company, currency);
-          fileName = `Requisition_${data.tran_id}.pdf`;
-        }
-
-        switch (tranCode) {
-          // Financial Vouchers
-          case 1: // Receipt
-            pdfDoc = await generateVoucherPDF(data, company, currency);
-            fileName = `Receipt_${data.vr_no}.pdf`;
-            break;
-          case 2: // Payment
-            pdfDoc = await generateVoucherPDF(data, company, currency);
-            fileName = `Payment_${data.vr_no}.pdf`;
-            break;
-          case 3: // Journal
-            pdfDoc = await generateVoucherPDF(data, company, currency);
-            fileName = `Journal_${data.vr_no}.pdf`;
-            break;
-
-          // Purchase Operations
-          case 4: // Purchase Order
-            if (printType === "purchase") {
-              pdfDoc = await generatePurchaseOrderPDF({
-                data: [data],
-                company,
-                currency,
-              });
-              fileName = `PurchaseOrder_${data.order_no}.pdf`;
-            } else {
-              pdfDoc = await generateVoucherPDF(data, company, currency);
-              fileName = `Purchase_${data.vr_no}.pdf`;
-            }
-            break;
-
-          // Sale Operations
-          case 6: // Sale Order / Sale / Dispatch
-            if (printType === "sales") {
-              pdfDoc = await generateSalesTaxInvoicePDF({
-                voucher: data,
-                companyData: company,
-                currencyData: currency
-              });
-              fileName = `${companyShortName(company?.name)}_SALES_TAX_INVOIVCE_${data.vr_no}.pdf`;
-            } else if (printType === "commercialInvoice" && type === "dispatchEdit") {
-              pdfDoc = await generateDeliveryNotePDF(data, session, currency, company);
-              fileName = `${companyShortName(company?.name)}_DELIVERY_NOTE_${data.dispatch_no || data.vr_no}.pdf`;
-            } else if (type === "dispatchEdit") {
-              pdfDoc = await generateDeliveryNotePDF(data, session, currency, company);
-              fileName = `${companyShortName(company?.name)}_DELIVERY_NOTE_${data.dispatch_no || data.vr_no}.pdf`;
-            } else if (printType === "commercialInvoice") {
-              pdfDoc = await generateCommercialInvoicePDF(data, session, currency, company);
-              fileName = `${companyShortName(company?.name)}_COMMERCIAL_INVOICE_${data.vr_no}.pdf`;
-            } else if (printType === "delivery") {
-              const mappedData = prepareVoucherForPDF(data, "delivery");
-              pdfDoc = generateUnifiedPDF(mappedData, company);
-              fileName = `DeliveryNote_${data.vr_no}.pdf`;
-            } else if (printType === "commission") {
-              const mappedData = prepareVoucherForPDF(data, "commission");
-              pdfDoc = generateUnifiedPDF(mappedData, company);
-              fileName = `Commission_${data.vr_no}.pdf`;
-            } else if (type === "sale" || type === "saleTax") {
-              pdfDoc = await generateSalesTaxInvoicePDF({
-                voucher: data,
-                companyData: company,
-                currencyData: currency
-              });
-              fileName = `${companyShortName(company?.name)}_SALES_TAX_INVOIVCE_${data.vr_no}.pdf`;
-            } else {
-              pdfDoc = await generateSalesOrderPDF({
-                data: [data],
-                company,
-                currency,
-              });
-              fileName = `SalesOrder_${data.order_no}.pdf`;
-            }
-            break;
-
-          // Return Operations
-          case 9: // Purchase Return
-            pdfDoc = await generateVoucherPDF(data, company, currency);
-            fileName = `PurchaseReturn_${data.vr_no}.pdf`;
-            break;
-          case 10: // Sale Return
-            pdfDoc = await generateVoucherPDF(data, company, currency);
-            fileName = `SaleReturn_${data.vr_no}.pdf`;
-            break;
-
-          // Inventory Operations
-          case 1000: // GRN/Dispatch
-            pdfDoc = await generateVoucherPDF(data, company, currency);
-            fileName = `GRN_${data.vr_no}.pdf`;
-            break;
-
-          // Default case - try to generate voucher PDF
-          default:
-            pdfDoc = await generateVoucherPDF(data, company, currency);
-            fileName = `Document_${data.vr_no || data.order_no}.pdf`;
-            break;
-        }
-
-        if (pdfDoc) {
-          // Download PDF
-          pdfDoc.save(fileName);
-
-          // Small delay between downloads to avoid browser issues
-          await new Promise((resolve) => setTimeout(resolve, 300));
-        }
-      }
-
-      toast.success(`Successfully downloaded ${validData.length} documents`);
-    } catch (error) {
-      console.error("Bulk print failed:", error);
-      toast.error("Failed to download documents");
-    } finally {
-      setBulkPrinting(false);
     }
+    return docs;
   };
 
-  const handleBulkPrintPreview = async (printType) => {
-    console.log("print prevew")
-    console.log("Selected Rows: ", selectedRows)
+  // Bulk Print: all ticked documents joined into one PDF, one print window.
+  const handleBulkPrint = async (printType = "document") => {
     if (selectedRows.length === 0) {
       toast.warning("Please select at least one record to print");
       return;
     }
-
     setBulkPrinting(true);
     try {
-      const promises = selectedRows.map(async (id) => {
-        try {
-          let apiUrl = "";
-
-          // Determine API based on table type
-          if (["purchaseOrder", "saleOrder", "serviceOrder"].includes(type)) {
-            apiUrl = `/api/orders/getById?id=${id}`;
-          } else if (type === "grn" || type === "dispatch") {
-            apiUrl = `/api/material/getById?id=${id}`;
-          } else {
-            // dispatchEdit and other vouchers
-            apiUrl = `/api/voucher/getById?id=${id}`;
-          }
-
-
-          const response = await axios.get(apiUrl);
-
-
-          return {
-            data: response.data.data,
-            id: id,
-          };
-        } catch (error) {
-          console.error(`❌ Failed to fetch data for ID ${id}:`, error);
-          return null;
-        }
-      });
-
-      const results = await Promise.all(promises);
-      const validData = results.filter((item) => item !== null);
-
-
-
-      if (validData.length === 0) {
-        toast.error("No valid data found for printing");
+      const docs = await buildSelectedDocuments(printType);
+      if (docs.length === 0) {
+        toast.error("None of the selected entries could be printed");
         return;
       }
-
-
-      setBulkPrintData(validData);
-      setBulkPrintType(printType);
-
-      // Force a state update and then open modal
-      setTimeout(() => {
-        setBulkPrintPreviewOpen(true);
-
-      }, 100);
-
-
-
-    } catch (error) {
-      console.error("❌ Bulk print preview failed:", error);
-      toast.error("Failed to prepare bulk print preview");
+      const blob = docs.length === 1
+        ? docs[0].doc.output("blob")
+        : await mergeDocuments(docs.map((d) => d.doc));
+      const opened = printBlob(blob, docs.length === 1 ? docs[0].fileName : `Documents_${docs.length}.pdf`);
+      if (opened) toast.success(`Printing ${docs.length} document(s)`);
+      else toast.info(`Pop-ups are blocked — ${docs.length} document(s) saved as one PDF instead`);
+    } catch (err) {
+      if (err?.message === PRINT_CANCELLED) return;
+      console.error("Bulk print failed:", err);
+      toast.error(printErrorText(err));
     } finally {
       setBulkPrinting(false);
-
     }
   };
 
-  // Universal PDF Generator
-  const generateUniversalPDF = async (data, printType = "document") => {
-    const tranCode = data.tran_code || data.order_catagory;
-
+  // Bulk Preview: the same documents, one at a time.
+  const handleBulkPrintPreview = async () => {
+    if (selectedRows.length === 0) {
+      toast.warning("Please select at least one record to print");
+      return;
+    }
+    setBulkPrinting(true);
     try {
-      if (data.req_catagory) {
-        return generateRequisitionNotePDF(data);
+      const docs = await buildSelectedDocuments("document");
+      if (docs.length === 0) {
+        toast.error("None of the selected entries could be printed");
+        return;
       }
-      switch (tranCode) {
-        case 1: // Receipt
-          return await generateVoucherPDF(data, company, currency);
-        case 2: // Payment
-          return await generateVoucherPDF(data, company, currency);
-        case 3: // Journal
-          return await generateVoucherPDF(data, company, currency);
-        case 4: // Purchase Order
-          if (printType === "purchase") {
-            return await generatePurchaseOrderPDF({
-              data: [data],
-              company,
-              currency,
-            });
-          }
-          return await generateVoucherPDF(data, company, currency);
-        case 6: // Sale / Dispatch
-          if (printType === "commercialInvoice" && type === "dispatchEdit") {
-            return await generateDeliveryNotePDF(data, session, currency, company);
-          } else if (type === "dispatchEdit") {
-            return await generateDeliveryNotePDF(data, session, currency, company, "preview");
-          } else if (printType === "sales" || (printType === "preview" && type === "sale")) {
-            return await generateSalesTaxInvoicePDF({
-              voucher: data,
-              session,
-              currencyData: currency,
-              companyData: company
-            });
-          } else if (printType === "delivery") {
-            const mappedData = prepareVoucherForPDF(data, "delivery");
-            return generateUnifiedPDF(mappedData, company);
-          } else if (printType === "commission") {
-            const mappedData = prepareVoucherForPDF(data, "commission");
-            return generateUnifiedPDF(mappedData, company);
-          }
-          return await generateSalesOrderPDF({
-            data: [data],
-            company,
-            currency,
-          });
-        case 9: // Purchase Return
-        case 10: // Sale Return
-        case 1000: // GRN/Dispatch
-          return await generateVoucherPDF(data, company, currency);
-        default:
-          return await generateVoucherPDF(data, company, currency);
-      }
-    } catch (error) {
-      console.error(`PDF generation failed for document:`, error);
-      throw error;
+      setBulkPrintDocs(
+        docs.map((d) => ({ ...d, url: URL.createObjectURL(d.doc.output("blob")) })),
+      );
+    } catch (err) {
+      if (err?.message === PRINT_CANCELLED) return;
+      console.error("Bulk print preview failed:", err);
+      toast.error(printErrorText(err));
+    } finally {
+      setBulkPrinting(false);
     }
   };
 
-  // Universal Bulk Print Options
-  const getBulkPrintOptions = () => {
-    const currentType = type;
-
-    // Common options for all types
-    const commonOptions = [
-      { value: "preview", label: "Preview", icon: Eye },
-      { value: "download", label: "Print", icon: Printer },
-      { value: "commercialInvoice", label: "Commercial", icon: Printer },
-    ];
-
-    // Type-specific options
-    const typeSpecificOptions = {
-      // Sale related
-      sale: [
-        // { value: "sales", label: "Sales Invoice", icon: Receipt },
-        // { value: "delivery", label: "Delivery Note", icon: Package },
-        // { value: "commission", label: "Commission Invoice", icon: DollarSign },
-      ],
-      saleOrder: [
-        { value: "sales", label: "Sales Order", icon: Receipt },
-        { value: "delivery", label: "Delivery Note", icon: Package },
-      ],
-
-      // Purchase related
-      purchase: [
-        { value: "purchase", label: "Purchase Invoice", icon: Receipt },
-        { value: "delivery", label: "GRN Note", icon: Package },
-      ],
-      purchaseOrder: [
-        { value: "purchase", label: "Purchase Order", icon: Receipt },
-        { value: "delivery", label: "GRN Note", icon: Package },
-      ],
-
-      // Financial vouchers
-      payment: [{ value: "voucher", label: "Payment Voucher", icon: Receipt }],
-      receipt: [{ value: "voucher", label: "Receipt Voucher", icon: Receipt }],
-      journal: [{ value: "voucher", label: "Journal Voucher", icon: Receipt }],
-
-      // Returns
-      purchaseReturn: [
-        { value: "return", label: "Purchase Return", icon: Receipt },
-        { value: "delivery", label: "Return Note", icon: Package },
-      ],
-      saleReturn: [
-        { value: "return", label: "Sale Return", icon: Receipt },
-        { value: "delivery", label: "Return Note", icon: Package },
-      ],
-
-      // Inventory
-      grn: [{ value: "grn", label: "GRN Document", icon: Package }],
-      dispatch: [{ value: "dispatch", label: "Dispatch Note", icon: Package }],
-
-      // Default for unknown types
-      default: [{ value: "document", label: "Document", icon: FileText }],
-    };
-
-    // Get options for current type or use default
-    const specificOptions =
-      typeSpecificOptions[currentType] || typeSpecificOptions.default;
-
-    return [...commonOptions, ...specificOptions];
+  const closeBulkPreview = () => {
+    bulkPrintDocs.forEach((d) => URL.revokeObjectURL(d.url));
+    setBulkPrintDocs([]);
   };
 
-  const downloadVoucherPDF = async (
-    tranId,
-    tran_code,
-    orderId,
-    req_catagory,
-    order_catagory,
-    orderData = null,
-  ) => {
+  // Bulk Print menu: Preview + Print for every list; sale invoice lists may
+  // also print their Commercial Invoice or Delivery Note instead.
+  const getBulkPrintOptions = () => {
+    const options = [
+      { value: "preview", label: "Preview", icon: Eye },
+      { value: "document", label: "Print", icon: Printer },
+    ];
+    if (SALE_INVOICE_LISTS.has(type)) {
+      options.push(
+        { value: "commercialInvoice", label: "Commercial Invoice", icon: Receipt },
+        { value: "deliveryNote", label: "Delivery Note", icon: Package },
+      );
+    }
+    return options;
+  };
+
+  // Row Print: the row's document in the preview window.
+  const printRow = async (entry) => {
     setIsDownloadingPDF(true);
     try {
-      if (order_catagory === 6) {
-        const res = await axios.get(
-          `/api/orders/saleOrder?orderNo=${orderId}&order_catagory=6`,
-        );
-        orderData = res.data.data[0];
-        const doc = await generateSalesOrderPDF(
-          { data: [orderData] },
-          session,
-          currency,
-          company,
-          "preview",
-        );
-        const blobUrl = doc.output("bloburl");
-        setPreviewPdfUrl(blobUrl);
-        setPreviewTitle(`Sales Order - ${orderData.order_no}`);
-        setCurrentDoc(doc);
-        setCurrentFileName(`SalesOrder_${orderData.order_no}.pdf`);
-        setIsPreviewOpen(true);
-      } else if (order_catagory === 4) {
-        const res = await axios.get(
-          `/api/orders/purchaseOrder?orderNo=${orderId}&order_catagory=4`,
-        );
-        orderData = res.data.data[0];
-
-        const doc = await generatePurchaseOrderPDF(
-          { data: [orderData] },
-          session,
-          currency,
-          company,
-          "preview",
-        );
-        const blobUrl = doc.output("bloburl");
-        setPreviewPdfUrl(blobUrl);
-        setPreviewTitle(`Purchase Order - ${orderData.order_no}`);
-        setCurrentDoc(doc);
-        setCurrentFileName(`PurchaseOrder_${orderData.order_no}.pdf`);
-        setIsPreviewOpen(true);
-      } else if (req_catagory) {
-        const res = await axios.get(`/api/material/requisition/${tranId}`);
-        const data = res.data;
-        
-        let doc;
-        let fileName;
-        let title;
-        if (type === "productionPlan" || type === "dispatchTransfer") {
-          doc = await generateProductionPlan(
-            data,
-            session,
-            company,
-            currency,
-            "preview",
-          );
-          fileName = `ProductionPlan_${tranId}.pdf`;
-          title = `Production Plan - ${tranId}`;
-        } else {
-          doc = await generateRequisitionNotePDF(
-            data,
-            session,
-            company,
-            currency,
-            "preview",
-          );
-          fileName = `RequisitionNote_${tranId}.pdf`;
-          title = `Material Requisition - ${tranId}`;
-        }
-
-        const blobUrl = doc.output("bloburl");
-        setPreviewPdfUrl(blobUrl);
-        setPreviewTitle(title);
-        setCurrentDoc(doc);
-        setCurrentFileName(fileName);
-        setIsPreviewOpen(true);
-        // const doc = await generateRequisitionNotePDF(
-        //   data,
-        //   session,
-        //   company,
-        //   currency,
-        //   "preview",
-        // );
-
-        // const blobUrl = doc.output("bloburl");
-        // setPreviewPdfUrl(blobUrl);
-        // setPreviewTitle(`Material Requisition - ${tranId}`);
-        // setCurrentDoc(doc);
-        // setCurrentFileName(`RequisitionNote_${tranId}.pdf`);
-        // setIsPreviewOpen(true);
-      } else if (GRN_TYPES.has(type) && Number(tran_code) === 4) {
-        if (!tranId) throw new Error("Transaction ID required");
-        const doc = await generateGRNPDF(tranId, session, currency, company);
-        setPreviewPdfUrl(doc.output("bloburl"));
-        setPreviewTitle(`Goods Receipt Note - ${tranId}`);
-        setCurrentDoc(doc);
-        setCurrentFileName(`GRN_${tranId}.pdf`);
-        setIsPreviewOpen(true);
-      } else {
-        if (!tranId) throw new Error("Transaction ID required");
-
-        const res = await axios.get(`/api/voucher/getById?id=${tranId}`);
-        const data = res.data.data;
-
-        if (data && "tran_no" in data) {
-          delete data.tran_no;
-        }
-
-        // ✅ Check tran_code or type before generating PDF
-        let doc;
-        let fileName = "Document.pdf";
-        let title = "Report";
-
-        if (data.tran_code === 6 || type === "dispatch") {
-          doc = await generateDeliveryNotePDF(
-            data.tran_id || tranId,
-            session,
-            currency,
-            company,
-            "preview",
-          );
-          fileName = `${companyShortName(company?.name)}_DELIVERY_NOTE_${data.vr_no || tranId}.pdf`;
-          title = `${companyShortName(company?.name)} Delivery Note - ${data.vr_no || tranId}`;
-        } else if (type === "requisition" || type === "requisitionTransfer" || type === "requisitionFGTransfer" || type === "dispatchTransfer" || type === "productionPlan") {
-          doc = await generateRequisitionNotePDF(
-            data,
-            session,
-            company,
-            currency,
-            "preview",
-          );
-          fileName = `RequisitionNote_${data.tran_id || tranId}.pdf`;
-          title = `Material Requisition - ${data.tran_id || tranId}`;
-        } else {
-          doc = await generateVoucherPDF(data, company, currency, "preview");
-          const name =
-            data.tran_code === 2
-              ? "PaymentVoucher"
-              : data.tran_code === 1
-                ? "ReceiptVoucher"
-                : "JournalVoucher";
-          fileName = `${name}_${data.vr_no}.pdf`;
-          title = `${name} - ${data.vr_no}`;
-        }
-
-        const blobUrl = doc.output("bloburl");
-        setPreviewPdfUrl(blobUrl);
-        setPreviewTitle(title);
-        setCurrentDoc(doc);
-        setCurrentFileName(fileName);
-        setIsPreviewOpen(true);
-      }
+      const { doc, fileName, title } = await buildRowDocument(entry, printContext());
+      setPreviewPdfUrl(doc.output("bloburl"));
+      setPreviewTitle(title);
+      setCurrentDoc(doc);
+      setCurrentFileName(fileName);
+      setIsPreviewOpen(true);
     } catch (err) {
-      console.error(err);
+      if (err?.message === PRINT_CANCELLED) return;
+      console.error("Print failed:", err);
+      toast.error(printErrorText(err));
     } finally {
       setIsDownloadingPDF(false);
     }
   };
+
 
   const handleDownloadFromPreview = () => {
     if (currentDoc && currentFileName) {
@@ -4584,17 +3802,7 @@ export default function VoucherTable({
       entry.order_catagory === 6 ||
       entry.order_catagory === 4);
 
-  const printEntry = (entry) =>
-    entry.tran_code === 6 && type === "sale"
-      ? handleBulkPrint("sales", [entry.tran_id])
-      : downloadVoucherPDF(
-          entry.tran_id,
-          entry.tran_code,
-          entry.order_no,
-          entry.req_catagory,
-          entry.order_catagory,
-          entry.order_catagory === 6 || entry.order_catagory === 4 ? entry : null,
-        );
+  const printEntry = (entry) => printRow(entry);
 
   const viewActionsFor = (entry) => {
     if (!entry) return null;
@@ -4875,7 +4083,7 @@ const orderTypes = [
     isPreviewOpen ||
     pendingModalOpen ||
     showAttachmentModal ||
-    bulkPrintPreviewOpen ||
+    bulkPrintDocs.length > 0 ||
     fulfillmentModalOpen;
 
   useKeyboardShortcuts(
@@ -5135,6 +4343,7 @@ const orderTypes = [
           {selectedRows.length > 0 && (
             <div className="flex flex-wrap items-center gap-3 border-b border-primary/15 bg-primary/5 px-4 py-2 text-sm font-semibold text-primary">
               {selectedRows.length} selected
+              {VOUCHER_CONFIG[type]?.allowPrint && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="sm" disabled={bulkPrinting} className="h-8 bg-background">
@@ -5158,13 +4367,8 @@ const orderTypes = [
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        if (option.value === "preview") {
-                          handleBulkPrintPreview("document");
-                        } else if (option.value === "download") {
-                          handleBulkPrint("document");
-                        } else {
-                          handleBulkPrint(option.value);
-                        }
+                        if (option.value === "preview") handleBulkPrintPreview();
+                        else handleBulkPrint(option.value);
                       }}
                       className="flex items-center space-x-2"
                     >
@@ -5174,6 +4378,7 @@ const orderTypes = [
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -5713,19 +4918,8 @@ const orderTypes = [
             }}
           />
         )}
-        {bulkPrintPreviewOpen && bulkPrintData.length > 0 && (
-          <BulkPrintPreviewModal
-            isOpen={bulkPrintPreviewOpen}
-            onClose={() => {
-
-              setBulkPrintPreviewOpen(false);
-            }}
-            printData={bulkPrintData}
-            printType={bulkPrintType}
-            documentType={type}
-            currency={currency}
-            company={company}
-          />
+        {bulkPrintDocs.length > 0 && (
+          <BulkPrintPreviewModal documents={bulkPrintDocs} onClose={closeBulkPreview} />
         )}
         <AnimatePresence>
           <PrintPreviewModal

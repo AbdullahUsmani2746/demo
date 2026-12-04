@@ -5,6 +5,7 @@ import {
   packingModePatch,
 } from "@/lib/packing/returnable";
 import axios from "axios";
+import { toast } from "sonner";
 import { screenStockMode } from "@/lib/stock/policyClient";
 import { featureNow, featureAsync } from "@/lib/features/client";
 import { resolveProductionSetup } from "@/lib/production/setupConfig";
@@ -10898,7 +10899,9 @@ export const VOUCHER_CONFIG = {
 
     allowDelete: false,
     allowPrintSaveButton: false,
-    allowPrint: false,
+    // Each row prints its Delivery Note (row Print, Bulk Print / Preview —
+    // components/Category/printDocuments.js).
+    allowPrint: true,
     allowEdit: true,
     allowReturn: true,
     // One Dispatch Return per dispatch, filled from this row.
