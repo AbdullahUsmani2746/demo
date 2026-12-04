@@ -5259,7 +5259,7 @@ export const VOUCHER_CONFIG = {
       INVOICED_COLUMN,
     ],
     allowDelete: false,
-    allowPrint: false,
+    allowPrint: true, // prints its GRN Return / Dispatch Return Note (printDocuments.js)
     allowEdit: true,
     allowView: true,
     allowCheck: false,
@@ -5882,7 +5882,7 @@ export const VOUCHER_CONFIG = {
       { name: "status", label: "Status", type: "status" },
     ],
     allowDelete: false,
-    allowPrint: false,
+    allowPrint: true, // prints its GRN Return / Dispatch Return Note (printDocuments.js)
     allowEdit: true,
     allowView: true,
     allowCheck: false,

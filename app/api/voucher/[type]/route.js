@@ -45,9 +45,9 @@ import {
   resolveTransportAccounts,
   buildTransportEntries,
 } from "@/lib/ledger/autoEntryAccounts";
-import { isInvoicedMaster } from "@/lib/invoicing/kinds";
+import { INVOICED_GODOWN_EDIT_FEATURE, isInvoicedMaster } from "@/lib/invoicing/kinds";
 import { InvoicingError } from "@/lib/invoicing/core";
-import { planInvoicedEdit, reinvoiceAfterEdit } from "@/lib/invoicing/reinvoice";
+import { applyGodownOnlyEdit, godownOnlyEdit, planInvoicedEdit, reinvoiceAfterEdit } from "@/lib/invoicing/reinvoice";
 import { closedGodownError } from "@/lib/godowns";
 import { documentScopeWhere, documentScopeError, recordScopeError } from "@/lib/auth/documentScope";
 import { checkStockForSave } from "@/lib/stock/checkStock";
@@ -521,6 +521,44 @@ async function lockNotInvoiced(tx, tran_id, type) {
     FROM "TRANSACTIONS_MASTER" WHERE tran_id = ${Number(tran_id)} FOR UPDATE`;
   const error = invoicedDocumentError(rows[0], type);
   if (error) throw Object.assign(new Error(error), { statusCode: 422 });
+}
+
+// Invoiced GRN / dispatch / return: how may this edit be saved? ONE decision,
+// made before the approval gate (PUT) and again when the edit runs
+// (updateVoucher), on what the save would write — the header and lines are
+// prepared on a copy exactly as the save prepares them:
+//   { godownOnly }   only the godown (and header details that may change after
+//                    invoicing) changed — saved without Unlock or a new
+//                    invoice, while Settings → Features "Change only the
+//                    godown of an invoiced document" is on (godownOnlyEdit);
+//   { invoicedPlan } anything else, with "Edit invoiced documents directly"
+//                    on — invoiced again under its own number;
+//   throws InvoicingError (422) with the reason when it may not be edited.
+// → null when the stored document is not invoiced (the normal edit).
+async function invoicedEditDecision(type, tran_code, tranId, stored, body) {
+  if (!invoicedDocumentError(stored, type)) return null;
+  if (!(await feature(INVOICED_GODOWN_EDIT_FEATURE))) {
+    return { godownOnly: null, invoicedPlan: await planInvoicedEdit({ ...stored, tran_id: tranId }) };
+  }
+  const master = structuredClone(body?.master ?? {});
+  delete master.orderDetails;
+  if ([9, 10].includes(tran_code)) {
+    delete master.godownDetails;
+    delete master.godown2Details;
+    delete master.transactions;
+  }
+  if (isDeferred(type, tran_code)) stripDeferredInvoiceNo(master, tran_code);
+  const cleanMaster = normalizeMaster(master, tran_code);
+  delete cleanMaster.user_id;
+  await applyWithoutGodown(tran_code, cleanMaster);
+  const { lines } = await resolveStockLineUnits(structuredClone(Array.isArray(body?.lines) ? body.lines : []));
+  // No accounts: a line's account is Invoicing's, godownOnlyEdit does not compare it.
+  const mapped = lines.map((line) => mapLine(line, tranId, tran_code, {}, { deferred: isDeferred(type, tran_code) }));
+  const godownOnly = await godownOnlyEdit({
+    tranId, tranCode: tran_code, master: cleanMaster, lines: mapped, deductions: body?.deductions ?? [],
+  });
+  if (godownOnly) return { godownOnly, invoicedPlan: null };
+  return { godownOnly: null, invoicedPlan: await planInvoicedEdit({ ...stored, tran_id: tranId }) };
 }
 
 // The header of a deferred document never carries an invoice number: that is
@@ -1898,15 +1936,14 @@ export const PUT = guardBy(
       if (!stored) return NextResponse.json({ message: "Transaction not found" }, { status: 404 });
       const mismatchError = tranCodeMismatchError(stored, type);
       if (mismatchError) return NextResponse.json({ message: mismatchError }, { status: 422 });
-      // Invoiced: refused unless "Edit invoiced documents directly" is on and
-      // nothing is matched to the invoice (lib/invoicing/reinvoice.js).
-      if (invoicedDocumentError(stored, type)) {
-        try {
-          await planInvoicedEdit({ ...stored, tran_id: tranId });
-        } catch (e) {
-          if (e instanceof InvoicingError) return NextResponse.json({ message: e.message }, { status: 422 });
-          throw e;
-        }
+      // Invoiced: a godown-only change passes; anything else is refused unless
+      // "Edit invoiced documents directly" is on and nothing is matched to the
+      // invoice (invoicedEditDecision, lib/invoicing/reinvoice.js).
+      try {
+        await invoicedEditDecision(type, tran_code, tranId, stored, body);
+      } catch (e) {
+        if (e instanceof InvoicingError) return NextResponse.json({ message: e.message }, { status: 422 });
+        throw e;
       }
       const storedScopeError =
         (await documentScopeError(ctx.session, tran_code, stored)) ||
@@ -2023,13 +2060,14 @@ async function updateVoucher(req, { params, actingSession = null, parsedBody = n
     // An invoiced physical document is locked. This PUT deletes and recreates
     // every line including the sub_tran_id=3 auto entries, which would strip
     // the pricing off a document that carries an invoice number — unless
-    // Settings → Features "Edit invoiced documents directly" is on: then the
-    // edit is followed, in the same transaction, by invoicing it again under
-    // its own number (lib/invoicing/reinvoice.js). planInvoicedEdit throws the
-    // reason (422) when it may not be edited.
-    const invoicedPlan = invoicedDocumentError(storedVoucher, type)
-      ? await planInvoicedEdit({ ...storedVoucher, tran_id: Number(tran_id) })
-      : null;
+    //   - only its godown changed: then only the godown is written, the
+    //     invoice stays as it is (no Unlock, no new invoice), or
+    //   - Settings → Features "Edit invoiced documents directly" is on: then
+    //     the edit is followed, in the same transaction, by invoicing it again
+    //     under its own number.
+    // invoicedEditDecision throws the reason (422) when it may not be edited.
+    const { godownOnly = null, invoicedPlan = null } =
+      (await invoicedEditDecision(type, tran_code, Number(tran_id), storedVoucher, body)) ?? {};
 
     delete master.orderDetails;
     if ([9, 10].includes(tran_code)) {
@@ -2244,6 +2282,15 @@ async function updateVoucher(req, { params, actingSession = null, parsedBody = n
       mapDeduction(d, Number(tran_id))
     );
 
+    if (godownOnly) {
+      const no = String(storedVoucher?.invoice_no ?? "").trim() || "imported history";
+      warnings.push(
+        godownOnly.master.godown !== undefined || godownOnly.lines.length
+          ? `Only the godown changed — invoice ${no} stays as it is (not invoiced again).`
+          : `Nothing that is invoiced changed — invoice ${no} stays as it is.`,
+      );
+    }
+
     const autoEntries = withAutoEntries
       ? buildAutoEntries(lines, deductions, tran_code, Number(tran_id), { ...cleanMaster, tran_id }, accounts)
       : serviceAuto;
@@ -2258,18 +2305,24 @@ async function updateVoucher(req, { params, actingSession = null, parsedBody = n
     // replaced, so the voucher's allocations are dropped first and rebuilt
     // from the new lines' invoice_no tags afterwards (see invoiceMatcher.js).
     const masterData = await prisma.$transaction(async (tx) => {
-      if (!invoicedPlan) await lockNotInvoiced(tx, tran_id, type);
-      const updated = await tx.transactionsMaster.update({
-        where: { tran_id: Number(tran_id) },
-        data: cleanMaster,
-      });
-      await clearVoucherAllocations(tx, Number(tran_id));
-      await tx.transactions.deleteMany({
-        where: { tran_id: Number(tran_id) },
-      });
-      await tx.transactions.createMany({
-        data: [...mappedLines, ...mappedDeductions, ...autoEntries],
-      });
+      let updated;
+      if (godownOnly) {
+        // Invoiced, only the godown moved: lines, pricing and matches stay.
+        updated = await applyGodownOnlyEdit(tx, Number(tran_id), godownOnly);
+      } else {
+        if (!invoicedPlan) await lockNotInvoiced(tx, tran_id, type);
+        updated = await tx.transactionsMaster.update({
+          where: { tran_id: Number(tran_id) },
+          data: cleanMaster,
+        });
+        await clearVoucherAllocations(tx, Number(tran_id));
+        await tx.transactions.deleteMany({
+          where: { tran_id: Number(tran_id) },
+        });
+        await tx.transactions.createMany({
+          data: [...mappedLines, ...mappedDeductions, ...autoEntries],
+        });
+      }
       if (serviceLinks) {
         await syncServiceLinks(tx, Number(tran_id), serviceLinks);
       }
@@ -2296,7 +2349,7 @@ async function updateVoucher(req, { params, actingSession = null, parsedBody = n
         warnings.push(await reinvoiceAfterEdit(tx, invoicedPlan, session));
       }
       return updated;
-    }, DISPATCH_TYPES.has(type) || hasServiceWork(servicePlan) || invoicedPlan ? { timeout: 60_000, maxWait: 20_000 } : undefined);
+    }, DISPATCH_TYPES.has(type) || hasServiceWork(servicePlan) || invoicedPlan || godownOnly ? { timeout: 60_000, maxWait: 20_000 } : undefined);
 
 
     if (tran_code === 6) {

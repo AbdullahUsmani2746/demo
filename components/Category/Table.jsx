@@ -119,7 +119,7 @@ import { toast } from "sonner";
 import ManualNoCell from "./ManualNoCell";
 import HeaderEditDialog from "./HeaderEditDialog";
 import { HEADER_EDIT_FEATURE, headerEditFields } from "@/lib/vouchers/headerEdit";
-import { INVOICED_EDIT_FEATURE, LEGACY_SERIES } from "@/lib/invoicing/kinds";
+import { INVOICED_EDIT_FEATURE, INVOICED_GODOWN_EDIT_FEATURE, LEGACY_SERIES } from "@/lib/invoicing/kinds";
 import { generateDispatchNotePDF } from "../Template/Dispatch";
 import { generateDeliveryNotePDF } from "../Template/DeliveryNote";
 import { generateRequisitionNotePDF } from "../Template/RequistNote";
@@ -3752,8 +3752,19 @@ export default function VoucherTable({
   // invoiced row (the save invoices it again — lib/invoicing/reinvoice.js);
   // imported old-system invoices stay locked. Delete still needs Reverse in Invoicing.
   const invoicedEditOn = features.on(INVOICED_EDIT_FEATURE);
+  // Edit on an invoiced GRN / dispatch / return: locked unless "Edit invoiced
+  // documents directly" is on (invoiced again on save; imported invoices never)
+  // or "Change only the godown of an invoiced document" is on (a godown-only
+  // change keeps the invoice). The server decides what the save may change
+  // (invoicedEditDecision, lib/invoicing/reinvoice.js).
+  const invoicedGodownEditOn = features.on(INVOICED_GODOWN_EDIT_FEATURE);
   const editLockedFor = (entry) =>
-    !!VOUCHER_CONFIG[type]?.invoiceLock && isInvoicedDoc(entry) && (!invoicedEditOn || entry?.invoice_series === LEGACY_SERIES);
+    !!VOUCHER_CONFIG[type]?.invoiceLock && isInvoicedDoc(entry) && !invoicedGodownEditOn &&
+    (!invoicedEditOn || entry?.invoice_series === LEGACY_SERIES);
+  const invoicedEditTitle = (entry) =>
+    invoicedEditOn && entry?.invoice_series !== LEGACY_SERIES
+      ? `Edit — invoice ${docInvoiceRef(entry)} is priced again on save${invoicedGodownEditOn ? " (changing only the godown keeps it as it is)" : ""}`
+      : `Edit — invoiced (${docInvoiceRef(entry)}): only the godown can be changed; for anything else reverse it in Invoicing`;
   // "Edit header" on an invoiced row (Settings → Features documents.headerEdit)
   // — not needed while the whole document can be edited.
   const headerEditable =
@@ -4566,6 +4577,8 @@ export default function VoucherTable({
       entry.tran_code === 2 ||
       entry.tran_code === 3 ||
       entry.tran_code === 6 ||
+      entry.tran_code === 9 ||
+      entry.tran_code === 10 ||
       entry.tran_code === 400 ||
       !!entry.req_catagory ||
       entry.order_catagory === 6 ||
@@ -4590,6 +4603,7 @@ export default function VoucherTable({
     const statusInfo =
       documentStatus[id] ||
       (linkedView?.id === id && linkedView.status) || { status: "", allowEdit: true };
+    const invoiced = !!cfg?.invoiceLock && isInvoicedDoc(entry);
     const invoiceLocked = editLockedFor(entry);
     return {
       edit: cfg.allowEdit
@@ -4599,7 +4613,9 @@ export default function VoucherTable({
               ? `Invoiced (${docInvoiceRef(entry)}) — unlock it in Invoicing first`
               : !statusInfo.allowEdit
                 ? `${statusInfo.status} - Cannot Edit`
-                : "Edit (E)",
+                : invoiced
+                  ? invoicedEditTitle(entry)
+                  : "Edit (E)",
             run: () => {
               setViewModalOpen(false);
               handleEditClick(entry, "edit");
@@ -5443,7 +5459,7 @@ const orderTypes = [
                                   : !statusInfo.allowEdit
                                     ? `${statusInfo.status} - Cannot Edit`
                                     : invoiceLocked
-                                      ? `Edit — invoice ${docInvoiceRef(entry)} is priced again on save`
+                                      ? invoicedEditTitle(entry)
                                       : "Edit"
                               }
                             >
