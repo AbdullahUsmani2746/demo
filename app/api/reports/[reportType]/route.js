@@ -10684,7 +10684,7 @@ function calculateMonthlyStockValuationSummary(data) {
 // ─────────────────────────────────────────────────────────────────────────────
 //  MAIN FUNCTION: Stock Activity With Rate Report
 // ─────────────────────────────────────────────────────────────────────────────
-// Item / category filter that may hold several picks: "16,172", [16, 172],
+// Item / category filter that may hold several picks: "3,7", [3, 7],
 // { value } or [{ value }] → int[] (null = all). Stock Activity With Rate,
 // COGM, COGS and Rate Build-up read their Product / Category filters with it.
 function filterIds(raw) {
