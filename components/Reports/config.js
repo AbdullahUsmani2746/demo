@@ -12495,7 +12495,7 @@ export const REPORT_CONFIG = {
         default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0),
       },
       {
-        name: "product",
+        name: "product", multiple: true,
         label: "Product",
         type: "select",
         options: "products",
@@ -12507,7 +12507,7 @@ export const REPORT_CONFIG = {
         clearable: true,
       },
       {
-        name: "category",
+        name: "category", multiple: true,
         label: "Category",
         type: "select",
         options: "itemCategories",
@@ -12607,6 +12607,13 @@ export const REPORT_CONFIG = {
         { field: "purchase_services_amount", headerName: "Pur Services Total", width: 14, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
         { field: "purchase_landed_rate", headerName: "Landed Rate", width: 13, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
         { field: "purchase_landed_amount", headerName: "Landed Amt", width: 15, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
+        // ── Opening + Purchase (landed) ───────────────────────────────────────
+        // Average Cost = (Open Value + Landed Amt) ÷ (Open Qty + purchases with a value)
+        { field: "opening_purchase_qty", headerName: "Open + Pur Qty", width: 14, type: "number", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
+        { field: "opening_purchase_value", headerName: "Open + Pur Value", width: 16, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
+        { field: "opening_purchase_rate", headerName: "Average Cost", width: 14, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
+        // GRN qty not invoiced yet — no value, so not in the Average Cost
+        { field: "opening_purchase_unvalued_qty", headerName: "Not Valued Yet (Qty)", width: 14, type: "number", cellClass: "text-right" },
         // ── Purchase Return ───────────────────────────────────────────────────
         { field: "purchase_ret_qty", headerName: "Pur Ret Qty", width: 13, type: "number", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
         { colId: "purchase_ret_rate", headerName: "Pur Ret Rate", width: 13, type: "currency", cellClass: "text-right", valueGetter: rawPurRetRate },
@@ -12675,6 +12682,7 @@ export const REPORT_CONFIG = {
         opening_rate: ["opening_value", "opening_stock"],
         purchase_rate: ["purchase_amount", "purchase_qty"],
         purchase_landed_rate: ["purchase_landed_amount", "purchase_qty"],
+        opening_purchase_rate: ["opening_purchase_value", "opening_purchase_valued_qty"],
         purchase_ret_rate: ["purchase_ret_amount", "purchase_ret_qty"],
         material_production_rate: ["material_production_amount", "material_production_qty"],
         production_materials_rate: ["production_materials_amount", "material_production_qty"],
@@ -12705,6 +12713,8 @@ export const REPORT_CONFIG = {
       const groups = [
         G("open", "Opening", "opening_stock", "opening_rate", "opening_value"),
         { id: "pur", label: "Purchase", fields: ["purchase_qty", "purchase_rate", "purchase_amount", "purchase_tax_amount", "purchase_services_amount", "purchase_landed_rate", "purchase_landed_amount"], foldTo: "purchase_landed_amount" },
+        // Opening + Purchase (landed): Total Qty, Total Value, Average Cost
+        { id: "openpur", label: "Opening + Purchase", fields: ["opening_purchase_qty", "opening_purchase_value", "opening_purchase_rate", "opening_purchase_unvalued_qty"], foldTo: "opening_purchase_rate" },
         { id: "purret", label: "Purchase return", fields: ["purchase_ret_qty", "purchase_ret_rate", "purchase_ret_amount", "purchase_ret_tax_amount"], foldTo: "purchase_ret_amount" },
         { id: "prod", label: "Production", fields: ["material_production_qty", "production_materials_rate", "production_materials_amount", "production_plant_rate", "production_plant_amount", "material_production_rate", "material_production_amount"], foldTo: "material_production_amount" },
         // In-process items only (costing.inProcessLink): issues for its production item
@@ -12729,8 +12739,15 @@ export const REPORT_CONFIG = {
         1: ["production_materials_rate", "production_plant_rate", "material_production_rate"],
         2: ["production_materials_amount", "production_plant_amount", "material_production_amount"],
       };
+      // Opening + Purchase: qty (and what is not valued yet), rate, value — by role.
+      const OPUR = {
+        0: ["opening_purchase_qty", "opening_purchase_unvalued_qty"],
+        1: ["opening_purchase_rate"],
+        2: ["opening_purchase_value"],
+      };
       const pick = (n) => groups.flatMap((g) => {
         if (g.id === "linked") return LINKED[n];
+        if (g.id === "openpur") return OPUR[n];
         if (g.id === "prod") return PROD[n];
         const own = g.fields.filter((f) => !TAX.has(f));
         const tax = n === 2 ? g.fields.filter((f) => TAX.has(f)) : [];
@@ -13445,7 +13462,7 @@ export const REPORT_CONFIG = {
         default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0),
       },
       {
-        name: "product",
+        name: "product", multiple: true,
         label: "Product",
         type: "select",
         options: "products",
@@ -13457,7 +13474,7 @@ export const REPORT_CONFIG = {
         clearable: true,
       },
       {
-        name: "category",
+        name: "category", multiple: true,
         label: "Category",
         type: "select",
         options: "itemCategories",
@@ -13746,12 +13763,12 @@ export const REPORT_CONFIG = {
       { name: "dateFrom", label: "From Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
       { name: "dateTo", label: "To Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0) },
       {
-        name: "product", label: "Product", type: "select", options: "products",
+        name: "product", multiple: true, label: "Product", type: "select", options: "products",
         default: { value: "", label: "All Products" }, apiEndpoint: "/api/setup/items",
         valueKey: "itcd", nameKeys: ["itcd", "item", "code"], separator: " - ", clearable: true,
       },
       {
-        name: "category", label: "Category", type: "select", options: "itemCategories",
+        name: "category", multiple: true, label: "Category", type: "select", options: "itemCategories",
         default: { value: "", label: "All Categories" }, apiEndpoint: "/api/setup/item_categories",
         nameKey: "ic_name", clearable: true,
       },
@@ -13764,7 +13781,8 @@ export const REPORT_CONFIG = {
         name: "producedOnly", label: "Items", type: "select",
         options: [
           { value: "", label: "All items" },
-          { value: "yes", label: "Produced / linked items only" },
+          { value: "produced", label: "Produced items only" },
+          { value: "linked", label: "Linked items only (in-process items)", feature: "costing.inProcessLink" },
         ],
         default: { value: "", label: "All items" },
       },
@@ -13882,7 +13900,7 @@ export const REPORT_CONFIG = {
         default: { value: String(new Date().getFullYear()), label: String(new Date().getFullYear()) },
       },
       {
-        name: "product",
+        name: "product", multiple: true,
         label: "Materials",
         type: "select",
         options: "products",
@@ -13894,7 +13912,7 @@ export const REPORT_CONFIG = {
         clearable: true,
       },
       {
-        name: "category",
+        name: "category", multiple: true,
         label: "Category",
         type: "select",
         options: "itemCategories",

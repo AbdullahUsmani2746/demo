@@ -879,6 +879,11 @@ function mapLine(line, tran_id, tran_code, itemAccountMap, { deferred = false } 
 
   if ([1, 2, 3, 4, 6, 9, 10, 11, 7, 8].includes(tran_code)) {
     base.ccno = parseOptionalInt(line.ccno?.value ?? null);
+  } else if ("ccno" in base) {
+    // Every other type (Service Invoice …): an edited line arrives with its
+    // cost centre as a select { value, label } (Form.jsx loads it that way) —
+    // the column is an Int.
+    base.ccno = parseOptionalInt(line.ccno?.value ?? line.ccno ?? null);
   }
 
   if ([4, 6, 9, 10, 11].includes(tran_code)) {

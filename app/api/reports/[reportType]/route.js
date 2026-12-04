@@ -10684,9 +10684,21 @@ function calculateMonthlyStockValuationSummary(data) {
 // ─────────────────────────────────────────────────────────────────────────────
 //  MAIN FUNCTION: Stock Activity With Rate Report
 // ─────────────────────────────────────────────────────────────────────────────
+// Item / category filter that may hold several picks: "16,172", [16, 172],
+// { value } or [{ value }] → int[] (null = all). Stock Activity With Rate,
+// COGM, COGS and Rate Build-up read their Product / Category filters with it.
+function filterIds(raw) {
+  const list = Array.isArray(raw) ? raw : raw == null ? [] : String(raw?.value ?? raw).split(",");
+  const ids = [...new Set(list.map((x) => parseInt(String(x?.value ?? x).trim(), 10)).filter((n) => Number.isInteger(n) && n > 0))];
+  return ids.length ? ids : null;
+}
+
 export async function getStockActivityWithRateReport(filters = {}) {
   try {
     const { dateFrom, dateTo, product, category, godown, viewMode } = filters;
+    // Product / Category may each hold several picks (filterIds)
+    const productIds = filterIds(product);
+    const categoryIds = filterIds(category);
     // Settings → Features (all off = today's figures):
     //   costing.inProcessLink              — in-process items show / take in the
     //                                        issues of their production item (screen only)
@@ -10715,8 +10727,8 @@ export async function getStockActivityWithRateReport(filters = {}) {
     // Rate is item-level either way (lib/openingStock.js).
     const openingStocks = await getOpening(month, year, {
       godown,
-      ...(product && { itcds: [parseInt(product)] }),
-      ...(category && { itemWhere: { ic_id: parseInt(category) } }),
+      ...(productIds && { itcds: productIds }),
+      ...(categoryIds && { itemWhere: { ic_id: { in: categoryIds } } }),
       include: { item: true },
     });
 
@@ -10772,7 +10784,7 @@ export async function getStockActivityWithRateReport(filters = {}) {
       pce.qty_costed > 0
         AND COALESCE(pce.cost_per_unit, 0) > 0
         AND pce.itcd IS NOT NULL
-        ${product ? Prisma.sql`AND pce.itcd = ${parseInt(product)}` : Prisma.empty}
+        ${productIds ? Prisma.sql`AND pce.itcd = ANY(${productIds}::int[])` : Prisma.empty}
         ${ymFrom ? Prisma.sql`AND (pce.year * 100 + pce.month) >= ${ymFrom}` : Prisma.empty}
         ${ymTo ? Prisma.sql`AND (pce.year * 100 + pce.month) <= ${ymTo}` : Prisma.empty}
       GROUP BY pce.itcd
@@ -10854,8 +10866,8 @@ export async function getStockActivityWithRateReport(filters = {}) {
       LEFT JOIN "TRANSACTIONS_MASTER" tm ON t.tran_id = tm.tran_id
 
       WHERE i.itcd IS NOT NULL
-        ${product ? Prisma.sql`AND i.itcd  = ${parseInt(product)}` : Prisma.empty}
-        ${category ? Prisma.sql`AND i.ic_id = ${parseInt(category)}` : Prisma.empty}
+        ${productIds ? Prisma.sql`AND i.itcd  = ANY(${productIds}::int[])` : Prisma.empty}
+        ${categoryIds ? Prisma.sql`AND i.ic_id = ANY(${categoryIds}::int[])` : Prisma.empty}
         ${godown ? Prisma.sql`AND (tm.godown = ${parseInt(godown)} OR tm.godown2 = ${parseInt(godown)})` : Prisma.empty}
         ${dateFrom ? Prisma.sql`AND tm.dated >= ${new Date(dateFrom)}` : Prisma.empty}
         ${dateTo ? Prisma.sql`AND tm.dated <= ${new Date(dateTo)}` : Prisma.empty}
@@ -10977,7 +10989,7 @@ export async function getStockActivityWithRateReport(filters = {}) {
       where: {
         month,   // same `month` derived from dateFrom at the top of the function
         year,    // same `year`  derived from dateFrom at the top of the function
-        ...(product ? { itcd: parseInt(product) } : {}),
+        ...(productIds ? { itcd: { in: productIds } } : {}),
       },
       // Only fetch the columns we need — keeps the payload small
       select: {
@@ -11233,6 +11245,18 @@ export async function getStockActivityWithRateReport(filters = {}) {
       const purchase_services_in_rate = servicesInCost ? purchase_services_amount : 0;
       const sale_services_in_cost = servicesInCost ? sale_services_amount : 0;
 
+      // ── Opening + Purchase (landed) ─────────────────────────────────────────
+      // Total Qty = opening + purchases; Total Value = opening value + purchase
+      // amount + its GRN services; Average Cost = Total Value ÷ (opening +
+      // purchases WITH a value) — a GRN not invoiced yet has no value, so its
+      // qty is shown apart ("Not valued yet") and left out of the average, as
+      // in every average rate (CLAUDE.md "zero-value receipts").
+      const opening_purchase_qty = opening_stock + Number(item.purchase_qty || 0);
+      const opening_purchase_valued_qty = opening_stock + purchase_valued_qty;
+      const opening_purchase_value = opening_value + purchase_landed_amount;
+      const opening_purchase_rate = opening_purchase_valued_qty > 0 ? opening_purchase_value / opening_purchase_valued_qty : 0;
+      const opening_purchase_unvalued_qty = Math.max(0, Number(item.purchase_qty || 0) - purchase_valued_qty);
+
       // ── Linked production (in-process item ← its production item) ─────────
       const lp = linkedProduction.get(Number(item.product_code));
       const linked_production_qty = lp?.qty || 0;
@@ -11359,6 +11383,11 @@ export async function getStockActivityWithRateReport(filters = {}) {
         purchase_services_amount,
         purchase_landed_amount,
         purchase_landed_rate,
+        opening_purchase_qty,
+        opening_purchase_valued_qty,
+        opening_purchase_value,
+        opening_purchase_rate,
+        opening_purchase_unvalued_qty,
         sale_services_amount,
         purchase_ret_rate,
         sale_rate,
@@ -11870,6 +11899,8 @@ export async function getCostOfGoodsManufacturedReport(filters = {}) {
     const y = parseInt(year) || new Date().getFullYear();
     const isDetail = viewMode === 'detail';
     const planIdFilter = plan_id ? parseInt(plan_id) : null;
+    const productIds = filterIds(product);
+    const categoryIds = filterIds(category);
 
     // ── 1. Fetch PCE entries ──────────────────────────────────────────────────
     const entries = await prisma.productionCostEntry.findMany({
@@ -11959,8 +11990,8 @@ export async function getCostOfGoodsManufacturedReport(filters = {}) {
       const ic_name = item?.itemCategories?.ic_name ?? '';
       const is_fg = isFinishedCategory(prodSetup, ic_id);
 
-      if (category && ic_id !== parseInt(category)) continue;
-      if (product && id !== parseInt(product)) continue;
+      if (categoryIds && !categoryIds.includes(ic_id)) continue;
+      if (productIds && !productIds.includes(id)) continue;
 
       if (!itemMap.has(id)) {
         itemMap.set(id, {
