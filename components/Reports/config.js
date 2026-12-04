@@ -11,6 +11,19 @@ import {
 import { engineColumns, HR_REPORTS, hrEngineKey } from "@/lib/hr/reports/catalog";
 import { fiscalYearStart } from "@/lib/hr/payroll/compute";
 import { voucherHref } from "@/lib/vouchers/voucherLink";
+import { PACKING_MODE_LABEL, packingModeOf } from "@/lib/packing/returnable";
+
+// Record Details of GRN / GRN Return / Dispatch / Dispatch Return: one line's
+// packing (lib/packing/returnable.js). An empty packing line — the item itself
+// is the drum; the report API marks it `empty_packing` (packing categories from
+// Settings → Production setup) — shows its own item and its Qty as the packs.
+const emptyDrumLine = (l) => l?.empty_packing === true;
+const packingOfLine = (l) => {
+  const p = l?.packingDetails ?? (emptyDrumLine(l) ? l?.itemDetails : null);
+  return p ? [p.code, p.item].filter(Boolean).join(" - ") : "";
+};
+const packsOfLine = (l) => (emptyDrumLine(l) ? Number(l?.qty) || 0 : l?.no_of_pack ?? null);
+const packingTypeOfLine = (l) => PACKING_MODE_LABEL[packingModeOf(l)] ?? "None";
 
 // report-config-helpers.js
 
@@ -688,6 +701,9 @@ const QC_SHEET_DRILL = [
 
 export const REPORT_CONFIG = {
   purchase: {
+    // PDF (current view): every column on one page width — font shrinks,
+    // long text wraps; never split into column parts (wideExport.js).
+    pdfFitWidth: true,
     title: "Purchase Report",
     description: "Detailed report of all purchase transactions",
     apiEndpoint: "/api/reports/purchase",
@@ -2372,6 +2388,9 @@ export const REPORT_CONFIG = {
             field: "qty", headerName: "Qty", width: 20, type: "number",
             valueGetter: (params) => params.row.transactions?.reduce((acc, transaction) => acc + transaction.qty, 0) || "", showTotal: true,
           },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
 
         ];
@@ -2424,6 +2443,9 @@ export const REPORT_CONFIG = {
             field: "qty", headerName: "Qty", width: 20, type: "number",
             valueGetter: (params) => params.row.transactions?.reduce((acc, transaction) => acc + transaction.qty, 0) || "", showTotal: true,
           },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
 
         ];
@@ -2485,6 +2507,9 @@ export const REPORT_CONFIG = {
           field: "qty", headerName: "Qty", width: 20, type: "number",
           valueGetter: (params) => params.row.transactions?.reduce((acc, transaction) => acc + transaction.qty, 0) || "", showTotal: true,
         },
+        { field: "packing_material", headerName: "Packing Material", width: 60 },
+        { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+        { field: "packing_returnable", headerName: "Packing Type", width: 18 },
         { field: "rmk", headerName: "Narration", width: 80 },
 
       ];
@@ -2502,11 +2527,12 @@ export const REPORT_CONFIG = {
           { id: "doc", label: "Document", fields: ["rmk3", "po_no", "rmk"] },
           { id: "vendor", label: "Vendor", fields: ["acno", party] },
           { id: "item", label: "Item", fields: ["code", "item", "rmk5"] },
+          { id: "packing", label: "Packing", fields: ["packing_material", "total_packs", "packing_returnable"] },
         ],
         card: {
           title: party,
           subtitle: (r) => [r.grn_no && `GRN ${r.grn_no}`, r.item].filter(Boolean).join(" · "),
-          figures: ["qty"],
+          figures: ["qty", "total_packs"],
         },
       };
     }),
@@ -2528,6 +2554,9 @@ export const REPORT_CONFIG = {
         width: 90,
         valueGetter: (params) => params.row.itemDetails?.item || "",
       },
+      { field: "packing_material", headerName: "Packing Material", width: 60, valueGetter: (params) => packingOfLine(params.row) },
+      { field: "no_of_pack", headerName: "No of Packs", width: 20, type: "number", showTotal: true, valueGetter: (params) => packsOfLine(params.row) },
+      { field: "packing_mode", headerName: "Packing Type", width: 18, valueGetter: (params) => packingTypeOfLine(params.row) },
       { field: "qty", headerName: "Qty", width: 20 },
     ],
     summaryFields: [
@@ -2678,6 +2707,9 @@ export const REPORT_CONFIG = {
           //   valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.code || "",
           // },
 
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
           {
             field: "qty", headerName: "Qty", width: 20, type: "number",
@@ -2728,6 +2760,9 @@ export const REPORT_CONFIG = {
             valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.item || "",
           },
 
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
           {
             field: "qty", showTotal: true, headerName: "Qty", width: 20, type: "number",
@@ -2787,6 +2822,9 @@ export const REPORT_CONFIG = {
         //   valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.item || "",
         // },
 
+        { field: "packing_material", headerName: "Packing Material", width: 60 },
+        { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+        { field: "packing_returnable", headerName: "Packing Type", width: 18 },
         { field: "rmk", headerName: "Narration", width: 80 },
         {
           field: "qty", headerName: "Qty", width: 20, type: "number",
@@ -2854,11 +2892,12 @@ export const REPORT_CONFIG = {
           { id: "doc", label: "Document", fields: ["rmk3", "po_no", "rmk"] },
           { id: "vendor", label: "Vendor", fields: ["acno", party] },
           { id: "item", label: "Item", fields: ["code", "item", "rmk5"] },
+          { id: "packing", label: "Packing", fields: ["packing_material", "total_packs", "packing_returnable"] },
         ],
         card: {
           title: party,
           subtitle: (r) => [r.grn_no && `GRN ${r.grn_no}`, r.item].filter(Boolean).join(" · "),
-          figures: ["qty"],
+          figures: ["qty", "total_packs"],
         },
       };
     }),
@@ -2880,6 +2919,9 @@ export const REPORT_CONFIG = {
         width: 90,
         valueGetter: (params) => params.row.itemDetails?.code || "",
       },
+      { field: "packing_material", headerName: "Packing Material", width: 60, valueGetter: (params) => packingOfLine(params.row) },
+      { field: "no_of_pack", headerName: "No of Packs", width: 20, type: "number", showTotal: true, valueGetter: (params) => packsOfLine(params.row) },
+      { field: "packing_mode", headerName: "Packing Type", width: 18, valueGetter: (params) => packingTypeOfLine(params.row) },
       { field: "qty", headerName: "Qty", width: 20 },
     ],
     summaryFields: [
@@ -3355,6 +3397,9 @@ export const REPORT_CONFIG = {
             field: "qty_ltr", headerName: "Qty (LTR)", width: 20, showTotal: true,
             valueGetter: (params) => { const ls = (params.row.transactions || []).filter((l) => String(l?.unit || "").toUpperCase() === "LTR"); return ls.length ? ls.reduce((a, l) => a + (Number(l.qty_ltr) || 0), 0) : ""; },
           },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
 
         ];
@@ -3410,6 +3455,9 @@ export const REPORT_CONFIG = {
             field: "qty_ltr", headerName: "Qty (LTR)", width: 20,  showTotal: true ,
             valueGetter: (params) => { const ls = (params.row.transactions || []).filter((l) => String(l?.unit || "").toUpperCase() === "LTR"); return ls.length ? ls.reduce((a, l) => a + (Number(l.qty_ltr) || 0), 0) : "";  },
           },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
         ];
       }
@@ -3466,6 +3514,9 @@ export const REPORT_CONFIG = {
           field: "qty_ltr", headerName: "Qty (LTR)", width: 20, showTotal: true ,
           valueGetter: (params) => { const ls = (params.row.transactions || []).filter((l) => String(l?.unit || "").toUpperCase() === "LTR"); return ls.length ? ls.reduce((a, l) => a + (Number(l.qty_ltr) || 0), 0) : ""; },
         },
+        { field: "packing_material", headerName: "Packing Material", width: 60 },
+        { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+        { field: "packing_returnable", headerName: "Packing Type", width: 18 },
         { field: "rmk", headerName: "Narration", width: 80 },
       ]
     },
@@ -3516,10 +3567,11 @@ export const REPORT_CONFIG = {
         { id: "doc", label: "Document", fields: ["so_no", "po_no", "tran_id"] },
         { id: "cust", label: "Customer", fields: ["ac_no", "region", "vendor_name"] },
         { id: "item", label: "Item", fields: ["code", "item", "rmk5", "ink_series"] },
+        { id: "packing", label: "Packing", fields: ["packing_material", "total_packs", "packing_returnable"] },
         { id: "qty", label: "Quantity", fields: ["qty", "qty_ltr"] },
       ],
       views: [
-        { id: "standard", label: "Standard", fields: ["so_no", "po_no", "ac_no", "vendor_name", "code", "item", "rmk5", "ink_series", "qty", "qty_ltr"] },
+        { id: "standard", label: "Standard", fields: ["so_no", "po_no", "ac_no", "vendor_name", "code", "item", "rmk5", "ink_series", "packing_material", "total_packs", "packing_returnable", "qty", "qty_ltr"] },
         { id: "all", label: "Everything" },
       ],
       defaultView: "standard",
@@ -3553,6 +3605,9 @@ export const REPORT_CONFIG = {
       },
       { field: "code", headerName: "Code", width: 20, type: "number", valueGetter: (params) => params.row.itemDetails?.code || "", },
       { field: "batch_no", headerName: "Batch#", width: 20, type: "number" },
+      { field: "packing_material", headerName: "Packing Material", width: 60, valueGetter: (params) => packingOfLine(params.row) },
+      { field: "no_of_pack", headerName: "No of Packs", width: 20, type: "number", showTotal: true, valueGetter: (params) => packsOfLine(params.row) },
+      { field: "packing_mode", headerName: "Packing Type", width: 18, valueGetter: (params) => packingTypeOfLine(params.row) },
       { field: "qty", headerName: "Qty (KG)", width: 20, type: "number" },
       { field: "qty_ltr", headerName: "Qty (LTR)", width: 20, valueGetter: (params) => (String(params.row.unit || "").toUpperCase() === "LTR" ? params.row.qty_ltr ?? "" : "") },
     ],
@@ -3678,6 +3733,9 @@ export const REPORT_CONFIG = {
           //   width: 50,
           //   valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.code || "",
           // },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
           {
             field: "qty", headerName: "Qty", width: 20, type: "number",
@@ -3724,6 +3782,9 @@ export const REPORT_CONFIG = {
           //   width: 50,
           //   valueGetter: (params) => params.row.transactions?.[0]?.itcd || "",
           // },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
           {
             field: "qty", showTotal: true, headerName: "Qty", width: 20, type: "number",
@@ -3762,6 +3823,9 @@ export const REPORT_CONFIG = {
         //   width: 50,
         //   valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.code || "",
         // },
+        { field: "packing_material", headerName: "Packing Material", width: 60 },
+        { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+        { field: "packing_returnable", headerName: "Packing Type", width: 18 },
         { field: "rmk", headerName: "Narration", width: 80 },
         {
           field: "qty", showTotal: true, headerName: "Qty", width: 20, type: "number",
@@ -3816,17 +3880,18 @@ export const REPORT_CONFIG = {
         { id: "doc", label: "Document", fields: ["so_no", "po_no", "tran_id"] },
         { id: "cust", label: "Customer", fields: ["ac_no", "region", "vendor_name"] },
         { id: "item", label: "Item", fields: ["code", "item", "rmk5", "ink_series"] },
+        { id: "packing", label: "Packing", fields: ["packing_material", "total_packs", "packing_returnable"] },
         { id: "qty", label: "Quantity", fields: ["qty"] },
       ],
       views: [
-        { id: "standard", label: "Standard", fields: ["so_no", "po_no", "ac_no", "vendor_name", "code", "item", "rmk5", "ink_series", "qty"] },
+        { id: "standard", label: "Standard", fields: ["so_no", "po_no", "ac_no", "vendor_name", "code", "item", "rmk5", "ink_series", "packing_material", "total_packs", "packing_returnable", "qty"] },
         { id: "all", label: "Everything" },
       ],
       defaultView: "standard",
       card: {
         title: "vendor_name",
         subtitle: (r) => [r.dispatch_no && `DC ${r.dispatch_no}`, r.so_no && `SO ${r.so_no}`, r.item].filter(Boolean).join(" · "),
-        figures: ["qty"],
+        figures: ["qty", "total_packs"],
       },
     })),
     detailColumns: [
@@ -3845,6 +3910,9 @@ export const REPORT_CONFIG = {
       },
       { field: "code", headerName: "Code", width: 20, type: "number", valueGetter: (params) => params.row.itemDetails?.code || "", },
       { field: "batch_no", headerName: "Batch#", width: 20, type: "number" },
+      { field: "packing_material", headerName: "Packing Material", width: 60, valueGetter: (params) => packingOfLine(params.row) },
+      { field: "no_of_pack", headerName: "No of Packs", width: 20, type: "number", showTotal: true, valueGetter: (params) => packsOfLine(params.row) },
+      { field: "packing_mode", headerName: "Packing Type", width: 18, valueGetter: (params) => packingTypeOfLine(params.row) },
       { field: "qty", headerName: "Qty", width: 20, type: "number", showTotal: true },
     ],
     summaryFields: [
@@ -4047,6 +4115,9 @@ export const REPORT_CONFIG = {
   },
 
   sale: {
+    // PDF (current view): every column on one page width — font shrinks,
+    // long text wraps; never split into column parts (wideExport.js).
+    pdfFitWidth: true,
     title: "Sales Report",
     description: "Detailed report of all sales transactions",
     apiEndpoint: "/api/reports/sale",
@@ -11430,13 +11501,14 @@ export const REPORT_CONFIG = {
     },
   },
 
-  // Returnable Packing (lib/reports/returnablePacking.js): who holds whose
-  // drums — customers (Dispatch out, Dispatch Return / empty-drum GRN back)
-  // and vendors (GRN in, GRN Return back). Balance = one row per party ×
+  // Returnable / Loan Packing (lib/reports/returnablePacking.js): whose drums
+  // are where — OURS (Returnable: out on Dispatch / GRN Return, back on
+  // Dispatch Return / GRN) and THEIRS (Loan: in on GRN / Dispatch Return, given
+  // back on Dispatch / GRN Return). Balance = one row per register × party ×
   // packing, drilling to its Movements (one row per voucher line).
   returnablePacking: {
     title: "Returnable Packing",
-    description: "Returnable drums with customers and vendors' drums with us — balance, age and every movement",
+    description: "Our returnable drums with parties and parties' loan drums with us — balance, age and every movement",
     apiEndpoint: "/api/reports/returnablePacking",
 
     filters: [
@@ -11468,12 +11540,12 @@ export const REPORT_CONFIG = {
       },
       {
         name: "side",
-        label: "Customers / Vendors",
+        label: "Register",
         type: "select",
         options: [
           { value: "all", label: "Both" },
-          { value: "customer", label: "Customers — our drums with them" },
-          { value: "vendor", label: "Vendors — their drums with us" },
+          { value: "ours", label: "Ours (Returnable) — our drums with parties" },
+          { value: "theirs", label: "Theirs (Loan) — parties' drums with us" },
         ],
         default: { value: "all", label: "Both" },
         clearable: false,
@@ -11528,7 +11600,8 @@ export const REPORT_CONFIG = {
       { field: "doc_type", headerName: "Document", width: 22 },
       { field: "doc_no", headerName: "Doc No", width: 16 },
       { field: "manual_no", headerName: "Manual No", width: 18 },
-      { field: "side", headerName: "Side", width: 14 },
+      { field: "side", headerName: "Register", width: 24 },
+      { field: "mode", headerName: "Packing", width: 14 },
       { field: "pycd", headerName: "Party Code", width: 16 },
       { field: "party", headerName: "Party", width: 40 },
       { field: "pack_code", headerName: "Code", width: 16 },
@@ -11536,8 +11609,8 @@ export const REPORT_CONFIG = {
       { field: "how", headerName: "Movement", width: 30 },
       { field: "godown", headerName: "Godown", width: 22 },
       { field: "opening", headerName: "Opening", width: 16, type: "number", showTotal: true },
-      { field: "added", headerName: "Out / Received", width: 18, type: "number", showTotal: true },
-      { field: "returned", headerName: "Returned", width: 16, type: "number", showTotal: true },
+      { field: "added", headerName: "Added (out / received)", width: 18, type: "number", showTotal: true },
+      { field: "returned", headerName: "Settled (back / given back)", width: 18, type: "number", showTotal: true },
       { field: "balance", headerName: "Balance", width: 16, type: "number", showTotal: true },
       { field: "with_whom", headerName: "Held", width: 20 },
       { field: "oldest_out", headerName: "Oldest Out Since", width: 20, type: "date" },
@@ -11554,7 +11627,7 @@ export const REPORT_CONFIG = {
               {
                 id: "movements",
                 label: "Movements",
-                fields: ["dated", "doc_type", "doc_no", "manual_no", "side", "party", "pack_name", "how", "godown", "added", "returned", "balance"],
+                fields: ["dated", "doc_type", "doc_no", "manual_no", "side", "mode", "party", "pack_name", "how", "godown", "added", "returned", "balance"],
               },
               { id: "all", label: "All columns" },
             ],
@@ -11601,9 +11674,10 @@ export const REPORT_CONFIG = {
     ],
 
     summaryFields: [
-      { field: "with_customers", label: "Drums with customers", type: "number" },
-      { field: "with_us", label: "Vendors' drums with us", type: "number" },
-      { field: "parties_owing", label: "Customers holding drums", type: "number" },
+      { field: "with_customers", label: "Our drums with parties (Returnable)", type: "number" },
+      { field: "with_us", label: "Parties' drums with us (Loan)", type: "number" },
+      { field: "parties_owing", label: "Parties holding our drums", type: "number" },
+      { field: "parties_lent", label: "Parties whose drums we hold", type: "number" },
       { field: "oldest_days", label: "Oldest out (days)", type: "number" },
     ],
 

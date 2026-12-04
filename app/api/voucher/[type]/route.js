@@ -47,6 +47,7 @@ import {
 } from "@/lib/ledger/autoEntryAccounts";
 import { INVOICED_GODOWN_EDIT_FEATURE, isInvoicedMaster } from "@/lib/invoicing/kinds";
 import { InvoicingError } from "@/lib/invoicing/core";
+import { packingModeOf, PACKING_DOC_DIRECTION } from "@/lib/packing/returnable";
 import { applyGodownOnlyEdit, godownOnlyEdit, planInvoicedEdit, reinvoiceAfterEdit } from "@/lib/invoicing/reinvoice";
 import { closedGodownError } from "@/lib/godowns";
 import { documentScopeWhere, documentScopeError, recordScopeError } from "@/lib/auth/documentScope";
@@ -87,6 +88,7 @@ import {
   packingConsumptionOn,
   returnablePackingOn,
   stripLinePacking,
+  dropPackingMode,
 } from "@/lib/dispatch/dispatchChecks";
 import { applySubAccounts, cleanSubAccount, SUB_ACCOUNT_TRAN_CODES } from "@/lib/vouchers/subAccounts";
 // Features: dispatch.requirePostedProcessOrder / plan links on dispatch lines
@@ -419,7 +421,7 @@ const ALLOWED_LINE_FIELDS = new Set([
   // which is why the column was never written despite existing on the model.
   "stock", "unit", "damt", "camt", "qty", "qty_ltr", "original_qty", "rate",
   "wht_rate", "st_rate", "godown", "invoice_no", "sub_tran_id", "currency",
-  "gross_amount", "fc_amount", "no_of_pack", "qty_per_pack", "returnable",
+  "gross_amount", "fc_amount", "no_of_pack", "qty_per_pack", "returnable", "packing_mode",
   "st_amount", "additional_tax",
   // Sale return of an old dispatch: its cost rate (saleReturn.requireDispatchLink,
   // lib/saleReturns/dispatchLink.js). Payment / receipt line tax law (tax.lineWht).
@@ -479,7 +481,13 @@ const packingIsOut = (tran_code) => PACKING_DIRECTION[Number(tran_code)]?.dir !=
  * lines' packing is stripped (new work), unless the saved document has packing.
  */
 async function documentPackingOn(type, lines, tranId = null) {
-  if (DISPATCH_TYPES.has(type)) return packingConsumptionOn(tranId);
+  if (DISPATCH_TYPES.has(type)) {
+    // "Packing: None / Returnable / Loan" is documents.returnablePacking's;
+    // off → the dispatch's own "Returnable?" tick alone decides (= Returnable),
+    // unless the saved dispatch already carries packing.
+    if (!(await returnablePackingOn(tranId))) dropPackingMode(lines);
+    return packingConsumptionOn(tranId);
+  }
   if (!RETURNABLE_PACKING_TYPES.has(type)) return false;
   if (await returnablePackingOn(tranId)) return true;
   stripLinePacking(lines);
@@ -880,6 +888,14 @@ function mapLine(line, tran_id, tran_code, itemAccountMap, { deferred = false } 
       base.acno = itemAccountMap[itemValue] ?? null;
     }
 
+    // Packing: None / Returnable / Loan (lib/packing/returnable.js) — the
+    // returnable tick follows the mode, so its readers see both alike.
+    if (PACKING_DOC_DIRECTION[tran_code]) {
+      const mode = packingModeOf(line);
+      base.packing_mode = mode;
+      base.returnable = mode != null;
+    }
+
     if ([9, 10].includes(tran_code) && line.original_qty) {
       base.original_qty = parseOptionalFloat(line.original_qty);
     }
@@ -916,6 +932,8 @@ function mapLine(line, tran_id, tran_code, itemAccountMap, { deferred = false } 
   delete base.unofficial_amount;
 
   delete base.type;
+  // Packing (None / Returnable / Loan) belongs to GRN, GRN Return, Dispatch and Dispatch Return lines only.
+  if (!PACKING_DOC_DIRECTION[tran_code]) delete base.packing_mode;
   base.attachments = cleanAttachments(line.attachments);
   return filterFields(base, ALLOWED_LINE_FIELDS);
 }

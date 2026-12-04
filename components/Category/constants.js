@@ -1,3 +1,9 @@
+import {
+  PACKING_MODE_OPTIONS,
+  PACKING_RETURNABLE,
+  packingModeOf,
+  packingModePatch,
+} from "@/lib/packing/returnable";
 import axios from "axios";
 import { screenStockMode } from "@/lib/stock/policyClient";
 import { featureNow, featureAsync } from "@/lib/features/client";
@@ -2118,8 +2124,10 @@ const grnLinesFromPo = async (poNo) => {
 // ── Returnable Packing on line documents ─────────────────────────────────
 // Settings → Features "documents.returnablePacking" (lib/packing/returnable.js).
 // Dispatch Return, GRN and GRN Return lines name the packing the goods came in
-// / went back in (packing_material_code), whether it is returnable
-// (returnable) and how many (no_of_pack) — as dispatch lines always have. The
+// / went back in (packing_material_code), whose it is and whether it comes
+// back — "Packing": None / Returnable (ours) / Loan (the party's),
+// packing_mode — and how many (no_of_pack); the dispatch takes the same
+// "Packing" choice instead of its "Returnable?" tick. The
 // server keeps one automatic packing voucher per document in step
 // (lib/dispatch/packingConsumption.js); the Returnable Packing report reads the
 // balances (lib/reports/returnablePacking.js). New lines take the item's
@@ -2128,6 +2136,10 @@ const grnLinesFromPo = async (poNo) => {
 // document already saved with packing (featureKeep).
 const RETURNABLE_PACKING = "documents.returnablePacking";
 const returnablePackingOn = () => featureAsync(RETURNABLE_PACKING).then((v) => v === true);
+// A saved document with a Loan line keeps its "Packing" choice when the
+// feature is switched off (never turned into Returnable by the tick).
+const savedHasLoanPacking = (saved) =>
+  (saved?.lines || saved?.transactions || []).some((l) => packingModeOf(l) === "LOAN");
 const savedHasPacking = (saved) =>
   (saved?.lines || saved?.transactions || []).some((l) => l?.packing_material_code != null || l?.returnable === true);
 
@@ -2135,6 +2147,18 @@ const packingOption = (itcd, name) =>
   itcd != null && itcd !== ""
     ? { value: String(itcd), label: name ? `${itcd} - ${name}` : String(itcd) }
     : null;
+
+// "Packing" on a line: None / Returnable (OUR packing, comes back to us) /
+// Loan (the PARTY's packing, goes back to them). The returnable tick follows.
+const PACKING_MODE_FIELD = {
+  name: "packing_mode",
+  label: "Packing",
+  type: "normalSelect",
+  options: PACKING_MODE_OPTIONS,
+  defaultValue: "NONE",
+  width: "120px",
+  onChange: (value) => packingModePatch(value),
+};
 
 const packingLineFields = () => [
   {
@@ -2153,39 +2177,38 @@ const packingLineFields = () => [
     feature: RETURNABLE_PACKING,
     featureKeep: savedHasPacking,
   },
-  {
-    name: "returnable",
-    label: "Returnable?",
-    type: "checkbox",
-    labelText: "YES",
-    feature: RETURNABLE_PACKING,
-    featureKeep: savedHasPacking,
-  },
+  { ...PACKING_MODE_FIELD, feature: RETURNABLE_PACKING, featureKeep: savedHasPacking },
 ];
 
 /** The item's default packing + returnable (Setup → Item) for a new line. */
 const itemPackingDefaults = async (itemData) => {
   const code = itemData?.packing_material_code;
-  if (!code) return { packing_material_code: null, returnable: false };
+  if (!code) return { packing_material_code: null, ...packingModePatch("") };
   let name = "";
   try {
     name = (await axios.get(`/api/forms/items/${code}`)).data?.item || "";
   } catch {
     name = "";
   }
-  return { packing_material_code: packingOption(code, name), returnable: itemData?.packing_returnable === true };
+  return {
+    packing_material_code: packingOption(code, name),
+    ...packingModePatch(itemData?.packing_returnable === true ? PACKING_RETURNABLE : ""),
+  };
 };
 
 /** The packing of a saved source line (dispatch / GRN) for its return. */
 const linePacking = (t) => ({
   packing_material_code: packingOption(t?.packing_material_code, t?.packingDetails?.item),
-  returnable: t?.returnable === true,
+  ...packingModePatch(packingModeOf(t)),
 });
 
-/** An empty packing line: the item IS the packing (a returned drum). */
-const emptyPackingLine = (itemData) => ({
+/**
+ * An empty packing line: the item IS the packing (empty drums). Returnable by
+ * default (our drums coming back); choose Loan when they are the party's.
+ */
+const emptyPackingLine = (itemData, mode = PACKING_RETURNABLE) => ({
   packing_material_code: null,
-  returnable: true,
+  ...packingModePatch(mode),
   qty_per_pack: 1,
   item_name: itemData?.item || "",
 });
@@ -2218,7 +2241,7 @@ const grnItemChanged = async (value, formData) => {
       if ((await packingCategoryIds()).includes(Number(itemData.ic_id))) {
         out = {
           ...out,
-          ...(hasValue(selVal(formData?.po_no)) ? { packing_material_code: null, returnable: false } : emptyPackingLine(itemData)),
+          ...(hasValue(selVal(formData?.po_no)) ? { packing_material_code: null, ...packingModePatch("") } : emptyPackingLine(itemData)),
         };
       } else {
         out = { ...out, ...(await itemPackingDefaults(itemData)) };
@@ -2786,7 +2809,7 @@ const grnReturnItemChanged = async (value, formData) => {
         const drum = mainDocLines(grn).find(
           (x) => x.returnable === true && String(x.packing_material_code) === String(itcd),
         );
-        if (drum) Object.assign(out, emptyPackingLine(drum.packingDetails));
+        if (drum) Object.assign(out, emptyPackingLine(drum.packingDetails, packingModeOf(drum)));
       }
     } catch (error) {
       console.error("Error fetching GRN line:", error);
@@ -10283,9 +10306,9 @@ export const VOUCHER_CONFIG = {
             return {
               mm: value?.value || value,
               packing_material_code: pmOption,
-              // Returnable packing on: the item's default "Packing Returnable?".
+              // Returnable packing on: the item's default "Packing Returnable?" (Packing: Returnable).
               ...(featureNow(RETURNABLE_PACKING) === true
-                ? { returnable: pmOption ? itemData.packing_returnable === true : false }
+                ? packingModePatch(pmOption && itemData.packing_returnable === true ? PACKING_RETURNABLE : "")
                 : {}),
               unit,
               // Carried onto the line so Qty (KG) can be derived and the save
@@ -10334,12 +10357,17 @@ export const VOUCHER_CONFIG = {
           condition: "truthy",
         },
       },
+      // "Returnable?" while Settings → Features "documents.returnablePacking"
+      // is off (as always); on → "Packing: None / Returnable / Loan".
       {
         name: "returnable",
         label: "Returnable?",
         type: "checkbox",
         labelText: "YES",
+        featureOff: RETURNABLE_PACKING,
+        featureDrop: savedHasLoanPacking,
       },
+      { ...PACKING_MODE_FIELD, feature: RETURNABLE_PACKING, featureKeep: savedHasLoanPacking },
       // {
       //   name: "batch_no",
       //   label: "Batch No",
@@ -10709,9 +10737,9 @@ export const VOUCHER_CONFIG = {
             return {
               mm: value?.value || value,
               packing_material_code: pmOption,
-              // Returnable packing on: the item's default "Packing Returnable?".
+              // Returnable packing on: the item's default "Packing Returnable?" (Packing: Returnable).
               ...(featureNow(RETURNABLE_PACKING) === true
-                ? { returnable: pmOption ? itemData.packing_returnable === true : false }
+                ? packingModePatch(pmOption && itemData.packing_returnable === true ? PACKING_RETURNABLE : "")
                 : {}),
               unit,
               ltr_rate: ltrRate,
@@ -10758,12 +10786,17 @@ export const VOUCHER_CONFIG = {
           condition: "truthy",
         },
       },
+      // "Returnable?" while Settings → Features "documents.returnablePacking"
+      // is off (as always); on → "Packing: None / Returnable / Loan".
       {
         name: "returnable",
         label: "Returnable?",
         type: "checkbox",
         labelText: "YES",
+        featureOff: RETURNABLE_PACKING,
+        featureDrop: savedHasLoanPacking,
       },
+      { ...PACKING_MODE_FIELD, feature: RETURNABLE_PACKING, featureKeep: savedHasLoanPacking },
       // {
       //   name: "batch_no",
       //   label: "Batch No",

@@ -183,6 +183,8 @@ function LineGrid({ row, editable, draft, issues, totals, onLineChange, filesOf,
           {lines.map((line) => {
             const e = effectiveLine(line, draft);
             const bl = editable ? e.line : line; // the line in its billing unit
+            // Returnable / Loan drums: shown, never billed — nothing to type.
+            const free = editable && !!line.no_charge;
             const rate = editable ? e.rate : line.rate;
             const stRate = editable ? e.st_rate : line.st_rate;
             const ack = editable ? e.ack : line.ack_qty;
@@ -267,7 +269,7 @@ function LineGrid({ row, editable, draft, issues, totals, onLineChange, filesOf,
                   <span className="ml-1 text-[11px] text-muted-foreground">{unitLabel}</span>
                 </td>
                 <td data-label="Ack Qty" className={cn(TD, "text-right")}>
-                  {editable ? (
+                  {editable && !free ? (
                     <div className="flex items-center justify-end gap-1.5 max-md:justify-start">
                       <Input
                         type="number"
@@ -304,7 +306,14 @@ function LineGrid({ row, editable, draft, issues, totals, onLineChange, filesOf,
                   ) : null}
                 </td>
                 <td data-label="Rate" className={cn(TD, "text-right")}>
-                  {line.trial && editable ? (
+                  {free ? (
+                    <span
+                      className={cn("inline-flex items-center rounded-md px-2 py-0.5 text-[11.5px] font-semibold", CHIP.warn)}
+                      title="Returnable / Loan packing — goes back, never billed"
+                    >
+                      {line.no_charge} · not billed
+                    </span>
+                  ) : line.trial && editable ? (
                     // Sent on Trial / Rate Negotiation: priced 0 here, billed later from its own part
                     <SourceBadge source="trial" />
                   ) : editable ? (
@@ -332,7 +341,7 @@ function LineGrid({ row, editable, draft, issues, totals, onLineChange, filesOf,
                   )}
                 </td>
                 <td data-label="ST %" className={cn(TD, "text-right")}>
-                  {editable ? (
+                  {editable && !free ? (
                     <Input
                       type="number"
                       inputMode="decimal"

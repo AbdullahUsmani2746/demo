@@ -118,6 +118,10 @@ export const lineMoney = (line, rate, stRate, ack) => {
 export const effectiveLine = (line, draft) => {
   const d = draft?.lines?.[line.line_id];
   const bl = billingLine(line, draft);
+  // Returnable / Loan drums (line.no_charge): never billed — always 0.
+  if (line.no_charge) {
+    return { line: bl, rate: 0, st_rate: 0, ack: bl.ack_qty ?? billableQty(bl), edited: false, ackEdited: false };
+  }
   return {
     line: bl, // the line in its billing unit — use it for qty / money
     rate: d?.rate ?? line.rate ?? "",
@@ -175,7 +179,7 @@ export const liveIssues = (row, draft) => {
     // A line sent on Trial / Rate Negotiation is priced 0 by the server (l.trial)
     // Rate 0 is fine on a Free of Cost order or when Settings → Features
     // allows it for this invoicing kind (row.zero_rate_ok, from the server).
-    if (!row.free_of_cost && !row.zero_rate_ok && !l.trial && num(e.rate) <= 0 && billedQty(e.line, e.ack) > 0) {
+    if (!l.no_charge && !row.free_of_cost && !row.zero_rate_ok && !l.trial && num(e.rate) <= 0 && billedQty(e.line, e.ack) > 0) {
       out.push({ type: "NO_RATE", line_id: l.line_id, message: `No rate for "${l.item}" — enter one` });
     }
   }

@@ -1426,6 +1426,8 @@ model Transactions {
   service_id            Int?
   batch_no              String?            @db.VarChar(250)
   returnable            Boolean?           @default(false)
+  // Packing: RETURNABLE (ours, must come back) | LOAN (the party's, must go back) | null — lib/packing/returnable.js
+  packing_mode          String?            @db.VarChar(12)
   additional_tax_amount Float?
   // Service Invoice line: the parts the user typed; Amount = their sum when given
   // (lib/service/serviceInvoice.js). Record only — gross_amount / damt post.

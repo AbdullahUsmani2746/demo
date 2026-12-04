@@ -22,6 +22,7 @@ import { getSalesTeamMisReport } from "@/lib/reports/salesTeamMis";
 import { getRMCReport } from "@/lib/reports/rmc";
 import { getMaterialLines, materialLinesSummary } from "@/lib/reports/materialLines";
 import { getRateBuildupReport, rateBuildupSummary } from "@/lib/reports/rateBuildup";
+import { isEmptyPackingLine, PACKING_MODE_LABEL, packingModeOf } from "@/lib/packing/returnable";
 import { getProductionSummaryReport, productionSummarySummary } from "@/lib/reports/productionSummary";
 import { packingOnSales, PACKING_IN_COGS_FEATURE } from "@/lib/costing/packingOnSales";
 import { getFundsFlowReport } from "@/lib/reports/fundsFlow";
@@ -1817,7 +1818,40 @@ function getSortableColumns(columns) {
 }
 
 // Helper functions for each report type
+// Packing on a GRN / GRN return / dispatch / dispatch return row: the packing
+// materials its item lines came in (each once, "code - name"), their packs
+// (Σ no_of_pack) and the Packing type — None / Returnable / Loan
+// (lib/packing/returnable.js), "A / B" when the lines differ. An empty
+// packing line (the item itself is the drum) counts its own item and its Qty.
+// A row is a whole document, or one line on Product Detail. `packCats` = the
+// packing material categories (Settings → Production setup). Each line gets
+// `empty_packing` (read by the Record Details columns in config.js).
+const PACKING_DETAILS = { packingDetails: { select: { code: true, item: true } } };
+const packingCategoriesOf = async () => (await getProductionSetup()).packingCategoryIds || [];
+function withPacking(packCats, row) {
+  const lines = (row.transactions ?? []).filter((l) => (l.sub_tran_id ?? 1) === 1);
+  const names = new Set();
+  const types = new Set();
+  let packs = 0;
+  for (const l of lines) {
+    const mode = packingModeOf(l);
+    const empty = mode != null && isEmptyPackingLine(l, packCats);
+    if (l && typeof l === "object") l.empty_packing = empty;
+    const pack = l.packingDetails ?? (empty ? l.itemDetails : null);
+    if (pack) names.add([pack.code, pack.item].filter(Boolean).join(" - "));
+    packs += empty ? Number(l.qty) || 0 : Number(l.no_of_pack) || 0;
+    if (pack) types.add(PACKING_MODE_LABEL[mode] ?? "None");
+  }
+  return {
+    ...row,
+    packing_material: [...names].filter(Boolean).join(", "),
+    total_packs: packs,
+    packing_returnable: [...types].join(" / "),
+  };
+}
+
 async function getPurchaseReport(type, filters) {
+  const packCats = await packingCategoriesOf(); // withPacking (Production setup)
 
   const startDate = filters.dateFrom
     ? new Date(new Date(filters.dateFrom).setHours(0, 0, 0, 0))
@@ -1874,6 +1908,7 @@ async function getPurchaseReport(type, filters) {
         include: {
           itemDetails: true,
           godownDetails: true,
+          ...PACKING_DETAILS,
         },
       },
     },
@@ -1891,7 +1926,7 @@ async function getPurchaseReport(type, filters) {
       [1, 2].includes(tran.sub_tran_id)
     );
 
-    return {
+    return withPacking(packCats, {
       ...t,
       transactions: filteredTransactions,
       total_qty: filteredTransactions.reduce(
@@ -1914,7 +1949,7 @@ async function getPurchaseReport(type, filters) {
           // ),
         }
         : {}),
-    };
+    });
   });
 
   // ---------------------------
@@ -1947,7 +1982,7 @@ async function getPurchaseReport(type, filters) {
   if (filters.type === "product") {
     // Product Detail: break each GRN into one row per item line
     return processedData.flatMap((t) =>
-      t.transactions.map((line) => ({
+      t.transactions.map((line) => withPacking(packCats, {
         ...t,
         itcd: line.itcd,
         batch_no: line.batch_no,
@@ -2846,6 +2881,7 @@ function calculatePurchaseReturnSummary(data) {
 }
 
 async function getGrnReturnReport(filters) {
+  const packCats = await packingCategoriesOf(); // withPacking (Production setup)
   const where = {
     tran_code: 9,
   };
@@ -2915,6 +2951,7 @@ async function getGrnReturnReport(filters) {
         include: {
           itemDetails: true,
           godownDetails: true,
+          ...PACKING_DETAILS,
         },
       },
     },
@@ -2928,7 +2965,7 @@ async function getGrnReturnReport(filters) {
   // so a return with 2 items shows 2 rows instead of only the first item.
   if (filters.type === "product") {
     return transactions.flatMap((t) =>
-      t.transactions.map((line) => ({
+      t.transactions.map((line) => withPacking(packCats, {
         ...t,
         transactions: [line],
         dated: new Date(t.dated).toLocaleDateString(),
@@ -2938,7 +2975,7 @@ async function getGrnReturnReport(filters) {
     );
   }
 
-  return transactions.map((t) => ({
+  return transactions.map((t) => withPacking(packCats, {
     ...t,
 
     dated: new Date(t.dated).toLocaleDateString(),
@@ -3063,6 +3100,7 @@ function calculateOrderSummary(data) {
 
 
 async function getDispatchReturnReport(filters) {
+  const packCats = await packingCategoriesOf(); // withPacking (Production setup)
 
   const where = {
     tran_code: 10,
@@ -3100,6 +3138,7 @@ async function getDispatchReturnReport(filters) {
         include: {
           itemDetails: true,
           godownDetails: true,
+          ...PACKING_DETAILS,
         },
       },
     },
@@ -3113,7 +3152,7 @@ async function getDispatchReturnReport(filters) {
     return transactions.flatMap((t) =>
       t.transactions
         .filter((tran) => [1, 2].includes(tran.sub_tran_id))
-        .map((line) => ({
+        .map((line) => withPacking(packCats, {
           ...t,
           transactions: [line],
           dated: new Date(t.dated).toLocaleDateString(),
@@ -3128,7 +3167,7 @@ async function getDispatchReturnReport(filters) {
     const filteredTransactions = t.transactions.filter((tran) =>
       [1, 2].includes(tran.sub_tran_id)
     );
-    return {
+    return withPacking(packCats, {
       ...t,
       transactions: filteredTransactions,
       dated: new Date(t.dated).toLocaleDateString(),
@@ -3140,7 +3179,7 @@ async function getDispatchReturnReport(filters) {
         (sum, line) => sum + (line.damt || 0),
         0
       ),
-    };
+    });
   });
 }
 
@@ -3171,6 +3210,7 @@ function calculateDispatchReturnSummary(data) {
 }
 
 async function getSaleReport(type, filters) {
+  const packCats = await packingCategoriesOf(); // withPacking (Production setup)
   const startDate = filters.dateFrom
     ? new Date(new Date(filters.dateFrom).setUTCHours(0, 0, 0, 0))
     : undefined;
@@ -3287,6 +3327,7 @@ async function getSaleReport(type, filters) {
             ? { include: { mainCategory: { select: { mc_name: true } } } }
             : true,
           godownDetails: true,
+          ...PACKING_DETAILS,
         },
       },
     },
@@ -3318,7 +3359,7 @@ async function getSaleReport(type, filters) {
     return transactions.flatMap((t) =>
       t.transactions
         .filter((tran) => [1, 2].includes(tran.sub_tran_id))
-        .map((line) => ({
+        .map((line) => withPacking(packCats, {
           ...t,
           transactions: [line],
           batch_no: line.batch_no,
@@ -3333,7 +3374,7 @@ async function getSaleReport(type, filters) {
       [1, 2].includes(tran.sub_tran_id)
     );
 
-    return {
+    return withPacking(packCats, {
       ...t,
       transactions: filteredTransactions,
       total_qty: filteredTransactions.reduce(
@@ -3348,7 +3389,7 @@ async function getSaleReport(type, filters) {
           ),
         }
         : {}),
-    };
+    });
   });
 }
 
