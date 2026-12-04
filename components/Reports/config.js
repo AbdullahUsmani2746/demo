@@ -5675,6 +5675,7 @@ export const REPORT_CONFIG = {
     ],
     columns: [
       { field: "dated", headerName: "Date", width: 16, type: "date" },
+      { field: "tran_id", headerName: "Voucher #", width: 11, type: "text" },
       { field: "vr_no", headerName: "VR No", width: 10, type: "text" },
       { field: "import_no", headerName: "Imported No", width: 12, type: "text" },
       { field: "source_label", headerName: "Entry", width: 18 },
@@ -5694,9 +5695,9 @@ export const REPORT_CONFIG = {
       { field: "line_narration", headerName: "Line Note", width: 26 },
     ],
     layout: {
-      pinned: ["dated", "vr_no"],
+      pinned: ["dated", "tran_id"],
       groups: [
-        { id: "doc", label: "Voucher", fields: ["import_no", "source_label", "dispatch_no", "godown_name"], foldTo: "source_label" },
+        { id: "doc", label: "Voucher", fields: ["vr_no", "import_no", "source_label", "dispatch_no", "godown_name"], foldTo: "source_label" },
         { id: "item", label: "Item produced", fields: ["item_code", "item_name", "category", "qty", "unit", "batch_no"], foldTo: "qty" },
         { id: "po", label: "Process order", fields: ["process_order_no", "po_item_name", "process_order_status", "sales_order_no"], foldTo: "process_order_no" },
         { id: "notes", label: "Notes", fields: ["narration", "line_narration"], foldTo: "narration" },
@@ -5764,6 +5765,7 @@ export const REPORT_CONFIG = {
     ],
     columns: [
       { field: "dated", headerName: "Date", width: 16, type: "date" },
+      { field: "tran_id", headerName: "Voucher #", width: 11, type: "text" },
       { field: "vr_no", headerName: "VR No", width: 10, type: "text" },
       { field: "import_no", headerName: "Imported No", width: 12, type: "text" },
       { field: "source_label", headerName: "Entry", width: 18 },
@@ -5785,9 +5787,9 @@ export const REPORT_CONFIG = {
       { field: "line_narration", headerName: "Line Note", width: 26 },
     ],
     layout: {
-      pinned: ["dated", "vr_no"],
+      pinned: ["dated", "tran_id"],
       groups: [
-        { id: "doc", label: "Voucher", fields: ["import_no", "source_label", "dispatch_no", "godown_name"], foldTo: "source_label" },
+        { id: "doc", label: "Voucher", fields: ["vr_no", "import_no", "source_label", "dispatch_no", "godown_name"], foldTo: "source_label" },
         { id: "item", label: "Material issued", fields: ["item_code", "item_name", "category", "qty", "unit", "batch_no", "used_for", "reason"], foldTo: "qty" },
         { id: "po", label: "Process order", fields: ["process_order_no", "po_item_name", "process_order_status", "sales_order_no"], foldTo: "process_order_no" },
         { id: "notes", label: "Notes", fields: ["narration", "line_narration"], foldTo: "narration" },
@@ -10784,8 +10786,7 @@ export const REPORT_CONFIG = {
     // Row stream (lib/reports/processOrderReconciliation.js): each process
     // order (its header = its totals) and under it every material issued and
     // item produced on it — shown in the report itself, no click needed. The
-    // row action "Open reconciliation" still opens the order's own window
-    // (its PDF / Excel).
+    // PDF export keeps the reconciliation format.
     columns: [
       { field: "kind", headerName: "Line", width: 16 },
       { field: "mm", headerName: "MM #", width: 10, type: "text" },
@@ -13275,6 +13276,9 @@ export const REPORT_CONFIG = {
       { prefix: "sale_svc_c", band: "svcSale", bandLabel: "Sale services (in Services)" },
       { prefix: "landed_svc_c", band: "svcLanded", bandLabel: "Landed services (in RM Cost)" },
     ],
+    // filter "Services shown by: Each service" → the same bands, one column per
+    // service (route: servicesByService, landedCost serviceCategoryColumns bySvc)
+    servicesByFilter: true,
 
     filters: [
       {
@@ -13324,6 +13328,17 @@ export const REPORT_CONFIG = {
         label: "Show Conversion Cost (CC)",
         type: "checkbox",
         default: false,
+      },
+      {
+        name: "servicesBy",
+        label: "Services shown by",
+        type: "select",
+        options: [
+          { value: "category", label: "Service category" },
+          { value: "service", label: "Each service" },
+        ],
+        default: { value: "category", label: "Service category" },
+        clearable: false,
       },
       // Purchase amounts: Gross (the standard, what the journals post) or Net —
       // with the purchase sales tax, also inside production, to match the old
@@ -13394,7 +13409,16 @@ export const REPORT_CONFIG = {
         width: 16,
         type: "currency",
       },
-      // Total Cost
+      // Packing the goods went out in (dispatch lines' packing material × no. of
+      // packs, less dispatch returns; "Returnable?" lines left out — they come
+      // back) at each packing item's Issue Rate — IN cost of goods sold while
+      // Settings → Features "costing.packingInCogs" is on.
+      // Click a row: each packing material, packs, rate, amount.
+      { field: "packing_used", headerName: "Packing Used", width: 40, feature: "costing.packingInCogs" },
+      { field: "packing_qty", headerName: "Packs", width: 12, type: "number", feature: "costing.packingInCogs" },
+      { field: "packing_cost_rate", headerName: "Packing Rate / Unit Sold", width: 16, type: "currency", feature: "costing.packingInCogs" },
+      { field: "packing_cost_amount", headerName: "Packing Cost", width: 18, type: "currency", feature: "costing.packingInCogs" },
+      // Total Cost = the goods + their packing
       {
         field: "total_cost_rate",
         headerName: "Total Cost Rate",
@@ -13449,11 +13473,24 @@ export const REPORT_CONFIG = {
       { field: "total_rm_cost", label: "Total RM Cost", type: "currency" },
       { field: "total_cc_cost", label: "Total CC Cost", type: "currency" },
       { field: "total_services_cost", label: "Total Services", type: "currency" },
+      { field: "total_packing_cost", label: "Total Packing", type: "currency", feature: "costing.packingInCogs" },
       { field: "total_cost", label: "Total Cost", type: "currency" },
       { field: "total_margin", label: "Total Margin (excl CC)", type: "currency" },
       { field: "avg_gross_margin", label: "Avg Margin %", type: "percent" },
       { field: "total_gross_profit", label: "Total Gross Profit", type: "currency" },
       { field: "avg_gross_profit_pct", label: "Avg GP %", type: "percent" },
+    ],
+
+    // Click a row → the packing materials it went out in (row.materials);
+    // only while "costing.packingInCogs" is on (lib/features/apply.js)
+    detailFeature: "costing.packingInCogs",
+    detailColumns: [
+      { field: "packing_code", headerName: "Packing #", width: 12, type: "text" },
+      { field: "packing_ref", headerName: "Code", width: 14 },
+      { field: "packing_name", headerName: "Packing Material", width: 40 },
+      { field: "packs", headerName: "Packs Used", width: 14, type: "number" },
+      { field: "rate", headerName: "Rate", width: 14, type: "currency" },
+      { field: "amount", headerName: "Amount", width: 16, type: "currency" },
     ],
 
     getColumns(filters) {
@@ -13472,7 +13509,7 @@ export const REPORT_CONFIG = {
       label: "Post COGS JV",
       confirmTitle: "Post Cost of Goods Sold Journal Voucher",
       confirmMessage:
-        "This creates a balanced Journal Voucher (JV / tran_code 3) for the selected period: DEBIT the COGS account (49) and CREDIT each item's stock account for the total cost. Lines sharing the same GL account are merged. Continue?",
+        "This creates a balanced Journal Voucher (JV / tran_code 3) for the selected period: DEBIT the COGS account and CREDIT each item's stock account for the goods' cost — and, when packing is part of cost of goods sold (Settings → Features), each packing material's stock account for the packing the goods went out in (returnable packing left out). Lines sharing the same GL account are merged. Continue?",
     },
 
     exportOptions: { pdf: true, excel: true, csv: true },
@@ -13586,7 +13623,7 @@ export const REPORT_CONFIG = {
         name: "amountBasis", label: "Purchase amounts", type: "select",
         options: [
           { value: "gross", label: "Gross — without sales tax (standard)" },
-          { value: "net", label: "Net — with sales tax (as old ERP)" },
+          { value: "net", label: "Net — with sales tax" },
         ],
         default: { value: "gross", label: "Gross — without sales tax (standard)" },
         clearable: false,
@@ -13615,6 +13652,8 @@ export const REPORT_CONFIG = {
       material: "text-[12px] text-muted-foreground",
       info: "text-[12px] italic text-muted-foreground",
       closing: "font-semibold text-primary",
+      // packing sent with its sales — COGS, not in the rate
+      packing: "text-orange-700 dark:text-orange-300",
     })[row?.kind] || "",
     // One group per item: its header row = the blended result (kept as the
     // subtotal — it is Σ the steps); the materials behind a production /

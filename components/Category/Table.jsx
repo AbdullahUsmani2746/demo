@@ -1556,10 +1556,13 @@ const DataViewModal = ({ data, type, isOpen, onClose, allData = [], currentIndex
       items.some((i) => String(i.narration5 ?? "").trim() !== "");
     // Material Consumption: the account each line was used for (record only;
     // feature "materialIssue.usedForAccount" — lines saved with one keep it).
-    // Automatic issues (rmk1 AUTO_…) carry a stock account there, not a use.
+    // Only on a voucher entered on that form (a user, no process order link,
+    // not automatic) — process-order, automatic and imported issues may carry
+    // a default account (stock in hand) that says nothing about use.
+    const byForm = !!data?.user_id && data?.process_order_id == null
+      && !String(data?.rmk1 || "").startsWith("AUTO");
     const showUsedFor =
-      (callType || type) === "materialIssue" &&
-      !String(data?.rmk1 || "").startsWith("AUTO") &&
+      (callType || type) === "materialIssue" && byForm &&
       items.some((i) => i.acnoDetails?.acname || i.acno);
     const usedFor = (i) => {
       const no = i.acnoDetails?.acno ?? (typeof i.acno === "object" ? i.acno?.value : i.acno);

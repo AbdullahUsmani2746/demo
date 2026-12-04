@@ -22,6 +22,7 @@ import { getSalesTeamMisReport } from "@/lib/reports/salesTeamMis";
 import { getRMCReport } from "@/lib/reports/rmc";
 import { getMaterialLines, materialLinesSummary } from "@/lib/reports/materialLines";
 import { getRateBuildupReport, rateBuildupSummary } from "@/lib/reports/rateBuildup";
+import { packingOnSales, PACKING_IN_COGS_FEATURE } from "@/lib/costing/packingOnSales";
 import { getFundsFlowReport } from "@/lib/reports/fundsFlow";
 import { getFundsPositionReport } from "@/lib/reports/fundsPosition";
 import { getSavedAccountOrder } from "@/lib/reports/accountOrder";
@@ -84,6 +85,10 @@ const macnoInSql = (macnos) => Prisma.join(macnos.length ? macnos : [-1]);
 // "Purchase amounts" filter (amountBasis): Net = with the purchase sales tax,
 // DISPLAY only (Stock Activity, COGM, COGS, Data Checking).
 // The standard (and every journal / opening / costing) is Gross.
+// COGS / Data Checking filter "Services shown by": category (default) or each service
+const servicesByService = (filters) =>
+  String((filters?.servicesBy && typeof filters.servicesBy === "object" ? filters.servicesBy.value : filters?.servicesBy) || "") === "service";
+
 const wantsNet = (filters) =>
   String((filters?.amountBasis && typeof filters.amountBasis === "object" ? filters.amountBasis.value : filters?.amountBasis) || "").toLowerCase() === "net";
 
@@ -475,20 +480,40 @@ async function postCostOfGoodsSoldJV(filters, userId, preview = false) {
   const debitByAcno = new Map();
   const missing = [];
 
+  // the packing items' own stock accounts
+  const packAcnoMap = await getStockAcnoMap([
+    ...new Set(data.flatMap((r) => (r.materials || []).map((l) => l.packing_code))),
+  ]);
+
   for (const r of data) {
     // COGS: net of earlier months' returns at their own cost
     // (saleReturn.costAtOriginalMonth). Total cost never holds the dispatch /
     // sale-return services (selling expenses, already posted by their Service
     // Invoices); GRN services are in it only while costing.servicesInCost is
-    // on — and then the COGM journal has moved them into stock.
-    const cost = Number(r.net_cost_amount ?? r.total_cost_amount ?? 0);
-    if (cost === 0) continue;
-    const acno = acnoMap.get(Number(r.product_code));
-    if (acno == null) { missing.push(`Item ${r.product_code} (${r.product_name || ""})`); continue; }
+    // on — and then the COGM journal has moved them into stock. The packing
+    // the goods went out in (costing.packingInCogs) is posted on its own below.
+    const packingCost = Number(r.packing_cost_amount || 0);
+    const cost = Number(r.net_cost_amount ?? r.total_cost_amount ?? 0) - packingCost;
     if (!cogsMap && cogsDefault === undefined) cogsDefault = await requireAccount("cogs");
     const cogsAcno = cogsMap ? cogsMap.get(Number(r.product_code)) : cogsDefault;
-    creditByAcno.set(acno, (creditByAcno.get(acno) || 0) + cost);
-    debitByAcno.set(cogsAcno, (debitByAcno.get(cogsAcno) || 0) + cost);
+    if (cost !== 0) {
+      const acno = acnoMap.get(Number(r.product_code));
+      if (acno == null) missing.push(`Item ${r.product_code} (${r.product_name || ""})`);
+      else {
+        creditByAcno.set(acno, (creditByAcno.get(acno) || 0) + cost);
+        debitByAcno.set(cogsAcno, (debitByAcno.get(cogsAcno) || 0) + cost);
+      }
+    }
+    // + the packing the goods went out in (not returnable; only while
+    //   costing.packingInCogs is on — else no lines):
+    //   Dr the same COGS account / Cr the packing item's stock account
+    for (const l of r.materials || []) {
+      if (!l.amount) continue;
+      const packAcno = packAcnoMap.get(Number(l.packing_code));
+      if (packAcno == null) { missing.push(`Packing item ${l.packing_code} (${l.packing_name || ""})`); continue; }
+      creditByAcno.set(packAcno, (creditByAcno.get(packAcno) || 0) + l.amount);
+      debitByAcno.set(cogsAcno, (debitByAcno.get(cogsAcno) || 0) + l.amount);
+    }
   }
   const dated = filters.dateTo ? new Date(filters.dateTo) : new Date();
 
@@ -1700,7 +1725,13 @@ export async function GET(request, { params }) {
     // column per category used, placed in the report's own bands
     // (config.serviceCategoryColumns → serviceCategoryColumns).
     if (config.serviceCategoryColumns && Array.isArray(data)) {
-      extraColumns = await serviceCategoryColumns(data, config.serviceCategoryColumns);
+      // COGS / Data Checking "Services shown by: Each service": the same bands,
+      // one column per service (fields …_svc_s<id>)
+      const bySvc = config.servicesByFilter && servicesByService(filters);
+      const specs = bySvc
+        ? config.serviceCategoryColumns.map((s) => ({ ...s, prefix: s.prefix.replace(/_c$/, "_s") }))
+        : config.serviceCategoryColumns;
+      extraColumns = await serviceCategoryColumns(data, specs, { bySvc });
     }
 
     // Calculate pagination info
@@ -10981,11 +11012,18 @@ export async function getStockActivityWithRateReport(filters = {}) {
     // Worked out over ALL items (an item filter would miss the materials).
     let productionTaxOf = new Map();
     let taxDeltaOf = new Map();
+    // Whole run only: settles the Net chain again with extra Net value per
+    // product (step 5c — an in-process item at its on-screen rate)
+    let settleNet = null;
+    // `${product}:${material}` → Net extra per unit of an in-process material
+    // over the rate it was costed at (+ its tax, already in taxDeltaOf)
+    let inProcessExtra = new Map();
     if (withTax) {
       if (product || category || godown) {
         const whole = await getStockActivityWithRateReport({ dateFrom, dateTo, withTax: true, inProcessRate });
         productionTaxOf = whole.productionTax || new Map();
         taxDeltaOf = whole.taxDeltas || new Map();
+        inProcessExtra = whole.inProcessExtra || new Map();
       } else {
         const qtyForRate = new Map();
         const ownTax = new Map();
@@ -11015,20 +11053,26 @@ export async function getStockActivityWithRateReport(filters = {}) {
         // A few passes settle the chain (materials → product → product made from it …).
         // An in-process item (Item setup "In-process stock of") also carries the
         // tax inside the materials issued for its production item, as its blended
-        // rate takes that linked production in (screen only) — so a product made
-        // from the in-process item gets that tax too.
-        for (let pass = 0; pass < 6; pass++) {
-          const next = new Map();
-          for (const [id, q] of qtyForRate) {
-            const prodTax = (usesOf.get(id) || []).reduce((a, u) => a + u.q * (taxDeltaOf.get(u.m) || 0), 0);
-            productionTaxOf.set(id, prodTax);
-            const lp = linkedProduction.get(id);
-            const linkedTax = lp ? [...lp.byMaterial].reduce((a, [m, mq]) => a + mq * (taxDeltaOf.get(Number(m)) || 0), 0) : 0;
-            const qq = q + (lp && linkedTax ? lp.qty : 0);
-            next.set(id, qq > 0 ? (ownTax.get(id) + prodTax + linkedTax) / qq : 0);
+        // rate takes that linked production in (screen only, step 5b) — so a
+        // product made from the in-process item gets that tax too. `extraOf`:
+        // step 5c below.
+        settleNet = (extraOf = new Map()) => {
+          taxDeltaOf = new Map();
+          for (let pass = 0; pass < 6; pass++) {
+            const next = new Map();
+            for (const [id, q] of qtyForRate) {
+              const prodTax = (usesOf.get(id) || []).reduce((a, u) => a + u.q * ((taxDeltaOf.get(u.m) || 0) + (extraOf.get(`${id}:${u.m}`) || 0)), 0);
+              productionTaxOf.set(id, prodTax);
+              const lp = linkedProduction.get(id);
+              const linkedTax = lp ? [...lp.byMaterial].reduce((a, [m, mq]) => a + mq * (taxDeltaOf.get(Number(m)) || 0), 0) : 0;
+              const qq = q + (lp && linkedTax ? lp.qty : 0);
+              next.set(id, qq > 0 ? (ownTax.get(id) + prodTax + linkedTax) / qq : 0);
+            }
+            taxDeltaOf = next;
           }
-          taxDeltaOf = next;
-        }
+        };
+        settleNet();
+        settleNet.usesOf = usesOf;
       }
     }
 
@@ -11235,6 +11279,10 @@ export async function getStockActivityWithRateReport(filters = {}) {
       const landedRateByCat = Object.fromEntries(
         Object.entries(servicesInCost ? svc.purchaseBy || {} : {}).map(([c, a]) => [c, total_qty_for_rate > 0 ? a / total_qty_for_rate : 0]),
       );
+      // the same by each SERVICE (COGS "Services shown by: Each service")
+      const landedRateBySvc = Object.fromEntries(
+        Object.entries(svc.purchaseBySvc || {}).map(([s, a]) => [s, total_qty_for_rate > 0 ? a / total_qty_for_rate : 0]),
+      );
 
       // ── Item type classification ────────────────────────────────────────────
       let item_type = 'OTHER';
@@ -11328,6 +11376,8 @@ export async function getStockActivityWithRateReport(filters = {}) {
       };
       // Read by getCostOfGoodsSoldReport; not enumerable, so never in the JSON.
       Object.defineProperty(row, "landedRateByCat", { value: landedRateByCat, enumerable: false });
+      Object.defineProperty(row, "landedRateBySvc", { value: landedRateBySvc, enumerable: false });
+      Object.defineProperty(row, "saleServicesBySvc", { value: svc.saleBySvc || {}, enumerable: false });
       // Read by the Rate Build-up report (lib/reports/rateBuildup.js)
       if (lp) Object.defineProperty(row, "linkedByMaterial", { value: lp.byMaterial, enumerable: false });
       return row;
@@ -11355,10 +11405,57 @@ export async function getStockActivityWithRateReport(filters = {}) {
     }
 
 
+    // ── 5c. Net: what is made FROM an in-process item takes it at its on-screen
+    // rate (with its linked production — feature "costing.inProcessLink").
+    // Display only, like all of Net — costing, openings, COGS and every journal
+    // stay Gross, where the in-process item goes in at the rate it is carried
+    // at in stock (the standard). Not for the in-process item put back into its
+    // own production item: that would feed that item's materials back into
+    // itself. The extra settles down the chain (a product made from the product
+    // made from it …) like the tax does.
+    if (settleNet && linkedProduction.size) {
+      const rowOf = new Map(enrichedResults.map((r) => [Number(r.product_code), r]));
+      const costedAt = new Map(); // material → Σ cost ÷ Σ qty it was costed at
+      const sums = new Map();
+      for (const [p, uses] of settleNet.usesOf) {
+        for (const u of uses) {
+          if (!linkedProduction.has(u.m)) continue;
+          const s = sums.get(u.m) || { q: 0 };
+          s.q += u.q;
+          sums.set(u.m, s);
+        }
+      }
+      if (sums.size) {
+        const costed = await prisma.$queryRaw`
+          SELECT d.material_id, SUM(COALESCE(d.actual_cost, 0))::float8 AS cost, SUM(COALESCE(d.actual_qty, 0))::float8 AS qty
+            FROM "ProductionCostEntry" e
+            JOIN "ProductionCostDetail" d ON d.entry_id = e.id
+           WHERE e.qty_costed > 0 AND d.material_id IN (${Prisma.join([...sums.keys()])})
+             ${ymFrom ? Prisma.sql`AND (e.year * 100 + e.month) >= ${ymFrom}` : Prisma.empty}
+             ${ymTo ? Prisma.sql`AND (e.year * 100 + e.month) <= ${ymTo}` : Prisma.empty}
+           GROUP BY 1`;
+        for (const c of costed) if (Number(c.qty)) costedAt.set(Number(c.material_id), Number(c.cost) / Number(c.qty));
+      }
+      for (const [p, uses] of settleNet.usesOf) {
+        for (const u of uses) {
+          const lp = linkedProduction.get(u.m);
+          const row = rowOf.get(u.m);
+          if (!lp || !row?.linked_in_rate || lp.plant_itcd === p || !costedAt.has(u.m)) continue;
+          const extra = Number(row.total_cost_rate) - costedAt.get(u.m) - (taxDeltaOf.get(u.m) || 0);
+          if (extra) inProcessExtra.set(`${p}:${u.m}`, extra);
+        }
+      }
+      if (inProcessExtra.size) {
+        settleNet(inProcessExtra);
+        enrichedResults = allRows.map(enrichRow);
+      }
+    }
+
     // Net view: the tax per unit inside each item (COGM report, a filtered run)
     if (withTax) {
       Object.defineProperty(enrichedResults, "taxDeltas", { value: taxDeltaOf, enumerable: false });
       Object.defineProperty(enrichedResults, "productionTax", { value: productionTaxOf, enumerable: false });
+      Object.defineProperty(enrichedResults, "inProcessExtra", { value: inProcessExtra, enumerable: false });
     }
     const visibleResults = enrichedResults.sort((a, b) =>
       (Number(a.product_code) || 0) - (Number(b.product_code) || 0)
@@ -11491,11 +11588,50 @@ export async function getCostOfGoodsSoldReport(filters = {}) {
       return qty > 0 ? { qty, amount } : { qty: 0, amount: 0 };
     };
 
+    const bySvc = servicesByService(filters);
+
+    // Settings → Features "costing.packingInCogs": packing sent out with the
+    // goods (not "Returnable?") is part of their cost of goods sold
+    // (lib/costing/packingOnSales.js), each packing item at its Issue Rate on
+    // Stock Activity With Rate for the same period. Off: no packing (as before).
+    const packingOn = await feature(PACKING_IN_COGS_FEATURE);
+    const packing = packingOn ? await packingOnSales(dFrom, dTo) : new Map();
+    const packIds = [...new Set([...packing.values()].flatMap((m) => [...m.keys()]))];
+    const packRow = new Map(rawData.map((r) => [Number(r.product_code), r]));
+    if (packIds.some((id) => !packRow.has(id))) {
+      // the item / category filter left the packing items out: their rates
+      // from the whole run (same period, same basis)
+      const whole = await getStockActivityWithRateReport({
+        dateFrom: dFrom, dateTo: dTo, godown: filters.godown, withTax: wantsNet(filters),
+      });
+      for (const r of whole) if (!packRow.has(Number(r.product_code))) packRow.set(Number(r.product_code), r);
+    }
+    const packNames = new Map(
+      (packIds.length
+        ? await prisma.item.findMany({ where: { itcd: { in: packIds } }, select: { itcd: true, item: true, code: true } })
+        : []
+      ).map((i) => [i.itcd, i]),
+    );
+    const packingLinesOf = (itcd) =>
+      [...(packing.get(Number(itcd)) || new Map())].map(([pack, packs]) => {
+        const rate = Number(packRow.get(pack)?.material_issuance_rate) || 0;
+        return {
+          packing_code: pack,
+          packing_ref: packNames.get(pack)?.code || "",
+          packing_name: packNames.get(pack)?.item || `Item ${pack}`,
+          packs,
+          rate,
+          amount: packs * rate,
+        };
+      });
+
     return rawData
       .filter(item => {
         // Only include items that had net sales in the period (or, with
-        // returns at their original cost, a return of an earlier month)
-        return currentSold(item).qty > 0 || (costReturns && Number(item.prior_ret_qty || 0) > 0);
+        // returns at their original cost, a return of an earlier month, or —
+        // costing.packingInCogs — packing that went out with them)
+        return currentSold(item).qty > 0 || (costReturns && Number(item.prior_ret_qty || 0) > 0)
+          || packing.has(Number(item.product_code));
       })
       .map(item => {
         const is_fg = isFinishedCategory(prodSetup, item.category_id);
@@ -11525,8 +11661,17 @@ export async function getCostOfGoodsSoldReport(filters = {}) {
         const services_cost_rate = sold_qty > 0 ? services_cost_amount / sold_qty : 0;
         // Cost of goods sold = the goods at their full cost (landed purchase +
         // production + overhead) — also what the COGS journal posts.
-        const total_cost_amount = total_cost_rate * sold_qty;
-        const book_cost_amount = total_cost_amount;
+        const goods_cost_amount = total_cost_rate * sold_qty;
+        const book_cost_amount = goods_cost_amount;
+        // Packing the goods went out in (not returnable) — in cost of goods sold
+        const packingLines = packingLinesOf(item.product_code);
+        const packing_qty = packingLines.reduce((a, l) => a + l.packs, 0);
+        const packing_cost_amount = packingLines.reduce((a, l) => a + l.amount, 0);
+        const packing_cost_rate = sold_qty > 0 ? packing_cost_amount / sold_qty : 0;
+        const packing_used = packingLines
+          .map((l) => `${l.packing_name} × ${Number(l.packs.toFixed(2))}`)
+          .join(" · ");
+        const total_cost_amount = goods_cost_amount + packing_cost_amount;
 
         // Margin = gross margin BEFORE conversion cost (Revenue − material cost)
         const margin_rate = sale_rate - rm_rate;
@@ -11534,7 +11679,7 @@ export async function getCostOfGoodsSoldReport(filters = {}) {
         const gross_margin_pct = sale_amt > 0 ? (margin_amount / sale_amt * 100) : 0;
 
         // Gross Profit = Revenue − cost of goods sold (material + conversion)
-        const gross_profit_rate = sale_rate - total_cost_rate;
+        const gross_profit_rate = sale_rate - total_cost_rate - packing_cost_rate;
         const gross_profit_amount = sale_amt - total_cost_amount;
         const gross_profit_pct = sale_amt > 0 ? (gross_profit_amount / sale_amt * 100) : 0;
 
@@ -11543,9 +11688,16 @@ export async function getCostOfGoodsSoldReport(filters = {}) {
         //   landed_svc_c<id> what that category's GRN services add to the cost of
         //                    the goods sold — its share of the cost rate × qty sold
         //                    (already inside RM cost; shown, never added again)
+        // "Services shown by: Each service" (filter servicesBy) — the same two
+        // bands with one column per SERVICE: sale_svc_s<id> / landed_svc_s<id>
         const svcCat = {};
-        for (const [k, v] of Object.entries(item)) if (k.startsWith("sale_svc_c")) svcCat[k] = Number(v) || 0;
-        for (const [c, rate] of Object.entries(item.landedRateByCat || {})) svcCat[`landed_svc_c${c}`] = rate * sold_qty;
+        if (bySvc) {
+          for (const [s, a] of Object.entries(item.saleServicesBySvc || {})) svcCat[`sale_svc_s${s}`] = Number(a) || 0;
+          for (const [s, rate] of Object.entries(item.landedRateBySvc || {})) svcCat[`landed_svc_s${s}`] = rate * sold_qty;
+        } else {
+          for (const [k, v] of Object.entries(item)) if (k.startsWith("sale_svc_c")) svcCat[k] = Number(v) || 0;
+          for (const [c, rate] of Object.entries(item.landedRateByCat || {})) svcCat[`landed_svc_c${c}`] = rate * sold_qty;
+        }
 
         return {
           ...svcCat,
@@ -11569,8 +11721,16 @@ export async function getCostOfGoodsSoldReport(filters = {}) {
           services_cost_rate,
           services_cost_amount,
           book_cost_amount,
-          // Total Cost
-          total_cost_rate: total_cost_rate + services_cost_rate,
+          goods_cost_amount,
+          // Packing sent out with the goods (its lines: Record Details)
+          packing_used,
+          packing_qty,
+          packing_cost_rate,
+          packing_cost_amount,
+          materials: packingLines,
+          // Total Cost = the goods + their packing (feature off: the rate as
+          // before, with the services rate shown in it)
+          total_cost_rate: total_cost_rate + (packingOn ? packing_cost_rate : services_cost_rate),
           total_cost_amount,
           // Margin (before CC)
           margin_rate,
@@ -11613,6 +11773,7 @@ function calculateCOGSSummary(data) {
   const total_rm = data.reduce((s, r) => s + (r.rm_cost_amount || 0), 0);
   const total_cc = data.reduce((s, r) => s + (r.cc_cost_amount || 0), 0);
   const total_services = data.reduce((s, r) => s + (r.services_cost_amount || 0), 0);
+  const total_packing = data.reduce((s, r) => s + (r.packing_cost_amount || 0), 0);
   const total_cost = data.reduce((s, r) => s + (r.total_cost_amount || 0), 0);
   const total_margin = data.reduce((s, r) => s + (r.margin_amount || 0), 0);            // before CC
   const total_gross_profit = data.reduce((s, r) => s + (r.gross_profit_amount || 0), 0); // after CC
@@ -11623,6 +11784,7 @@ function calculateCOGSSummary(data) {
     total_rm_cost: total_rm,
     total_cc_cost: total_cc,
     total_services_cost: total_services,
+    total_packing_cost: total_packing,
     total_cost,
     total_margin,
     avg_gross_margin: total_revenue > 0 ? (total_margin / total_revenue * 100) : 0,
@@ -11679,15 +11841,28 @@ export async function getCostOfGoodsManufacturedReport(filters = {}) {
     // COGM and Stock Activity always agree; a line's extra = Net rate − the
     // rate it was costed at.
     let netRateOf = new Map();
+    // in-process items and, per `${product}:${material}`, where they go in at
+    // their linked rate (Stock Activity step 5c)
+    let inProcessIds = new Set();
+    let inProcessExtra = new Map();
     if (wantsNet(filters)) {
       const whole = await getStockActivityWithRateReport({
         dateFrom: new Date(y, m - 1, 1, 0, 0, 0, 0), dateTo: new Date(y, m, 0, 23, 59, 59, 999), withTax: true, inProcessRate: true,
       });
       taxPerUnit = whole.taxDeltas || new Map();
       netRateOf = new Map(whole.map((r) => [Number(r.product_code), Number(r.material_issuance_rate) || 0]));
+      inProcessIds = new Set(whole.filter((r) => r.linked_in_rate).map((r) => Number(r.product_code)));
+      inProcessExtra = whole.inProcessExtra || new Map();
     }
+    const entryItcd = new Map(entries.map((e) => [e.id, Number(e.itcd ?? e.plan?.finished_id)]));
     const lineDelta = (d) => {
       if (!netRateOf.size) return 0;
+      // an in-process item put back into its own production item: only the
+      // tax inside it, as on Stock Activity
+      if (inProcessIds.has(Number(d.material_id))
+        && !inProcessExtra.has(`${entryItcd.get(d.entry_id)}:${Number(d.material_id)}`)) {
+        return taxPerUnit.get(Number(d.material_id)) || 0;
+      }
       const net = netRateOf.get(Number(d.material_id));
       if (net == null) return taxPerUnit.get(Number(d.material_id)) || 0;
       return net - Number(d.actual_unit_cost ?? d.unit_cost ?? 0);
