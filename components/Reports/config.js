@@ -7963,14 +7963,15 @@ export const REPORT_CONFIG = {
       },
     ],
     summaryFields: [
+      // Cash/bank account: debit = money in (receipt), credit = money out (payment).
       {
         field: "total_debit",
-        label: "Total Paymnets",
+        label: "Total Receipts (Debit)",
         type: "currency",
       },
       {
         field: "total_credit",
-        label: "Total Receipts",
+        label: "Total Payments (Credit)",
         type: "currency",
       },
       {
@@ -10735,6 +10736,80 @@ export const REPORT_CONFIG = {
       excel: true,
     },
   },
+  // -- Production Summary (Issued vs Produced) --------------------------------
+  // Per produced item: what was produced in the period and every item issued
+  // for it — process orders only (lib/reports/productionSummary.js).
+  productionSummary: {
+    title: "Production Summary",
+    description: "Per item: how much was produced in the period and how much of each item was issued for it — process orders only",
+    apiEndpoint: "/api/reports/productionSummary",
+    showSummary: true,
+    // PDF: every column on one A4 page width (wideExport.js)
+    pdfFitWidth: true,
+    filters: [
+      { name: "dateFrom", label: "From Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
+      { name: "dateTo", label: "To Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0) },
+      {
+        name: "product", label: "Product", type: "select", options: "products",
+        default: { value: "", label: "All Products" }, apiEndpoint: "/api/setup/items",
+        valueKey: "itcd", nameKeys: ["itcd", "item"], separator: " - ", clearable: true,
+      },
+    ],
+    columns: [
+      { field: "prod_code", headerName: "Prod Code", width: 10, type: "text" },
+      { field: "prod_name", headerName: "Prod Item Name", width: 34 },
+      { field: "prod_qty", headerName: "Prod Qty", width: 14, type: "number", showTotal: true },
+      { field: "iss_code", headerName: "Iss Code", width: 10, type: "text" },
+      { field: "iss_name", headerName: "Iss Item Name", width: 34 },
+      { field: "iss_qty", headerName: "Iss Qty", width: 14, type: "number", showTotal: true },
+    ],
+    // One group per produced item: its issues under it; the subtotal = the
+    // header's own figures (produced qty + Σ issued); grand total = Σ groups.
+    layout: {
+      // Both pinned: the group / total row text spans the pinned columns, so
+      // the item name fits instead of being cut in the narrow code column.
+      pinned: ["prod_code", "prod_name"],
+      groupRows: {
+        levels: [
+          {
+            header: "product_header",
+            title: "Product",
+            label: (h) => h.label,
+            totalFrom: "header",
+            subtotalLabel: (h) => `Total ${h.prod_name || ""}`.trim(),
+          },
+        ],
+        detail: "issue_row",
+        grandTotal: "groups",
+        // Opens as a flat list; "Group rows by Product" can be ticked
+        startUngrouped: true,
+      },
+      card: { title: "iss_name", subtitle: "prod_name", figures: ["iss_qty", "prod_qty"] },
+    },
+    // Drill trail (rule 15): the process-order productions of the item / the
+    // process-order issues of the material, same period → each voucher.
+    drill: [
+      {
+        label: "Open productions of this item",
+        when: (row) => !!row.prod_code,
+        href: (row, filters) =>
+          reportHref("materialProduction", { dateFrom: filters.dateFrom, dateTo: filters.dateTo, item: row.prod_code, source: "PROCESS_ORDER" }),
+      },
+      {
+        label: "Open issues of this material",
+        when: (row) => !!row.iss_code,
+        href: (row, filters) =>
+          reportHref("materialIssuance", { dateFrom: filters.dateFrom, dateTo: filters.dateTo, item: row.iss_code, source: "PROCESS_ORDER" }),
+      },
+    ],
+    summaryFields: [
+      { field: "totalProduced", label: "Total Produced", type: "number" },
+      { field: "totalIssued", label: "Total Issued", type: "number" },
+      { field: "products", label: "Products", type: "number" },
+    ],
+    exportOptions: { excel: true, pdf: true },
+  },
+
   processOrderReconciliation: {
     title: "Process Order Reconciliation",
     description: "Issuance vs production reconciliation by process order",
@@ -16006,12 +16081,26 @@ const HR_FILTERS = {
   day: () => [
     { name: "day", label: "Date", type: "date", required: true, default: new Date() },
   ],
-  month: () => [
-    { name: "month", label: "Month", type: "select", options: hrMonthOptions(), default: hrMonthOptions()[0], required: true },
+  // monthOptional: starts empty (the report then takes this month) so it can
+  // be picked first — the optional From / To wait for it.
+  month: (def) => [
+    def.monthOptional
+      ? { name: "month", label: "Month", type: "select", options: hrMonthOptions(), placeholder: "This month", clearable: true }
+      : { name: "month", label: "Month", type: "select", options: hrMonthOptions(), default: hrMonthOptions()[0], required: true },
+  ],
+  // Off by default; on → one row per employee per day (Daily Attendance columns).
+  dayWise: () => [
+    { name: "dayWise", label: "Day wise", type: "checkbox", default: false },
   ],
   range: () => [
     { name: "dateFrom", label: "From Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
     { name: "dateTo", label: "To Date", type: "date", required: true, default: new Date() },
+  ],
+  // Optional From / To (no default): left empty, the report keeps its Month.
+  // Off until a Month is picked; cleared when the Month changes.
+  optionalRange: () => [
+    { name: "dateFrom", label: "From Date", type: "date", clearable: true, disabledUntil: "month", dependsOn: "month" },
+    { name: "dateTo", label: "To Date", type: "date", clearable: true, disabledUntil: "month", dependsOn: "month" },
   ],
   monthRange: () => {
     const options = hrMonthOptions();

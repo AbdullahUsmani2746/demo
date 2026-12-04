@@ -265,7 +265,8 @@ export const POST = guard("materialInput.create", async (request) => {
     if (Array.isArray(data.outputs) && (data.type === "new" || data.type === "reprocessing")) {
       const orderType = data.type;
       const order = normalizeOrder(data);
-      const errors = validateOrder(order);
+      // Settings → Features: issuance qty may be 0 or minus
+      const errors = validateOrder(order, { allowAnyIssueQty: await feature("production.issueQtyAnySign") });
       if (errors.length) {
         return NextResponse.json({ error: errors.join("; ") }, { status: 422 });
       }

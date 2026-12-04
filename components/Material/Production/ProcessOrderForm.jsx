@@ -542,6 +542,8 @@ const ProcessOrderForm = ({
 
   // ── validation ───────────────────────────────────────────────────────────
   const blockOnStock = type === PRODUCTION_TYPES.REPROCESSING && !locked;
+  // Settings → Features: issuance qty may be 0 or minus
+  const allowAnyIssueQty = features.on("production.issueQtyAnySign");
   const v = useMemo(
     () =>
       validate({
@@ -549,8 +551,9 @@ const ProcessOrderForm = ({
         requireRecipe: recipeMode && !locked,
         // a saved item without a BOM may stay so (the server allows it too)
         requireBom: bomRequired && !locked && isCreate,
+        allowAnyIssueQty,
       }),
-    [header, outputs, lines, type, setup, shortByLine, blockOnStock, recipeMode, bomRequired, locked, isCreate],
+    [header, outputs, lines, type, setup, shortByLine, blockOnStock, recipeMode, bomRequired, locked, isCreate, allowAnyIssueQty],
   );
   const show = submitted; // red borders only after the first save attempt
 
@@ -1958,7 +1961,7 @@ const ProcessOrderForm = ({
                             ref={setRef(`line-qty-${l.key}`)}
                             type="number"
                             inputMode="decimal"
-                            min="0"
+                            min={allowAnyIssueQty ? undefined : "0"}
                             step="0.001"
                             data-col="qty"
                             data-add-on-enter={l.key === lastMaterialKey && l.material_id ? "1" : undefined}
@@ -1972,7 +1975,9 @@ const ProcessOrderForm = ({
                             className={cn(
                               UI.cell,
                               "text-right font-semibold tabular-nums",
-                              show && !(toNum(l.material_qty) > 0) && UI.inputErr,
+                              show &&
+                                (allowAnyIssueQty ? String(l.material_qty ?? "").trim() === "" : !(toNum(l.material_qty) > 0)) &&
+                                UI.inputErr,
                               short && "!border-[#b08a2e]",
                             )}
                           />

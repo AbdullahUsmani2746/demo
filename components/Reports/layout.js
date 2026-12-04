@@ -45,6 +45,7 @@
 //     extra:   { rate_line: "line", cogm_line: "total" } | [...],  // shown where they stand, never summed
 //     drop:    [...],                 // ignored row types
 //     grandTotal: "sum" (default, Σ leaves) | "groups" (Σ top-level subtotals) | false | "<row_type>" (server row kept)
+//     startUngrouped: true,           // "Group rows" starts unticked (default: ticked)
 //   }
 //
 // The engine builds the groups (fold / unfold, expand / collapse all, count,
@@ -369,6 +370,8 @@ export function normalizeGroupRows(spec) {
     extra,
     drop: asSet(spec.drop),
     grandTotal: spec.grandTotal === undefined ? "sum" : spec.grandTotal,
+    // "Group rows" starts unticked (the report opens as a flat list)
+    startUngrouped: spec.startUngrouped === true,
   };
 }
 

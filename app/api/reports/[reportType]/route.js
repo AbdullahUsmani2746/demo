@@ -22,6 +22,7 @@ import { getSalesTeamMisReport } from "@/lib/reports/salesTeamMis";
 import { getRMCReport } from "@/lib/reports/rmc";
 import { getMaterialLines, materialLinesSummary } from "@/lib/reports/materialLines";
 import { getRateBuildupReport, rateBuildupSummary } from "@/lib/reports/rateBuildup";
+import { getProductionSummaryReport, productionSummarySummary } from "@/lib/reports/productionSummary";
 import { packingOnSales, PACKING_IN_COGS_FEATURE } from "@/lib/costing/packingOnSales";
 import { getFundsFlowReport } from "@/lib/reports/fundsFlow";
 import { getFundsPositionReport } from "@/lib/reports/fundsPosition";
@@ -1185,6 +1186,12 @@ export async function GET(request, { params }) {
         summary = calculateImportedMaterialDealsSummary(data);
         break;
 
+      // Issued vs produced per item, process orders only (lib/reports/productionSummary.js)
+      case "productionSummary":
+        data = await getProductionSummaryReport(filters);
+        summary = productionSummarySummary(data);
+        break;
+
       case "processOrderReconciliation": {
         const report = await getProcessOrderReconciliationData(filters);
         data = report.rows;
@@ -1224,7 +1231,11 @@ export async function GET(request, { params }) {
           const accounts = await prisma.aCNO.findMany({ where: { macno: { in: macnos } }, select: { acno: true }, orderBy: { acno: "asc" } });
           filters.account = accounts.map((a) => a.acno);
         }
-        data = filters.account.length ? await getAccountLedger(filters) : [];
+        // Summary (default): one row per voucher and account — the lines of a
+        // voucher split per invoice added up to the amount entered, as on the
+        // Account Ledger Summary. Detailed: every line, unchanged.
+        const lines = filters.account.length ? await getAccountLedger(filters) : [];
+        data = wantsLedgerDetail(filters) ? lines : mergeVoucherLines(lines);
         summary = calculateAccountLedgerSummary(data);
         break;
       }
