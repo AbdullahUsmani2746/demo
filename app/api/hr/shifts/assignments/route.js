@@ -13,6 +13,7 @@ import { hrRoute, intParam, jsonBody } from "@/lib/hr/route";
 import { assignmentData } from "@/lib/hr/shifts";
 import { EMPLOYEE_SELECT, employeeLite } from "@/lib/hr/attendance/sheet";
 import { dayKeyOfDb, dbDay, isDayKey, todayKey } from "@/lib/hr/time";
+import { assertCovered, coveredWhere } from "@/lib/hr/coverage";
 
 const lite = (a) => ({
   id: a.id,
@@ -26,7 +27,7 @@ export const GET = hrRoute(Object.values(HR_PERMS), async (req, { session }) => 
   const sp = new URL(req.url).searchParams;
   const on = isDayKey(sp.get("date")) ? sp.get("date") : todayKey();
   const employees = await prisma.employee.findMany({
-    where: { AND: [await employeeFilter(session, sp), { status: "ACTIVE" }] },
+    where: { AND: [await employeeFilter(session, sp), { status: "ACTIVE" }, await coveredWhere("attendance")] },
     select: { ...EMPLOYEE_SELECT, hrShiftAssignments: { orderBy: { effective_from: "asc" } } },
     orderBy: [{ departmentId: "asc" }, { firstName: "asc" }],
   });
@@ -48,6 +49,7 @@ export const GET = hrRoute(Object.values(HR_PERMS), async (req, { session }) => 
 export const POST = hrRoute([HR_PERMS.shifts], async (req, { session }) => {
   const d = assignmentData(await jsonBody(req));
   await assertEmployeesInScope(session, d.employeeIds);
+  await assertCovered(d.employeeIds, "attendance"); // lib/hr/coverage.js
   const shift = await prisma.hrShift.findUnique({ where: { id: d.shift_id }, select: { id: true, code: true, is_active: true } });
   if (!shift) return NextResponse.json({ error: "Shift not found." }, { status: 404 });
   if (!shift.is_active) return NextResponse.json({ error: `Shift ${shift.code} is switched off — switch it on first.` }, { status: 400 });

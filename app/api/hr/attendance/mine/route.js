@@ -16,6 +16,7 @@ import { monthSummary } from "@/lib/hr/attendance/rules";
 import { AttendanceError, normalizeEntries } from "@/lib/hr/attendance/save";
 import { createHrRequest, openHrRequests } from "@/lib/hr/approvals";
 import { dayKeyOfDb, dbDay, eachDay, hmOf, isDayKey, monthRange, todayKey, weekdayOf } from "@/lib/hr/time";
+import { coveredIds } from "@/lib/hr/coverage";
 
 const DOC = "hrAttendance";
 
@@ -34,6 +35,10 @@ export const GET = hrRoute([HR_PERMS.attendanceOwn], async (req, { session }) =>
   const sp = new URL(req.url).searchParams;
   const today = todayKey();
   const range = monthRange(sp.get("month")) ?? monthRange(today.slice(0, 7));
+  // Attendance not tracked for me (lib/hr/coverage.js): say so instead of an empty month.
+  if (!(await coveredIds([me], "attendance")).has(me)) {
+    return NextResponse.json({ employee: null, month: range.from.slice(0, 7), today, days: [], summary: null, not_tracked: "Attendance is not tracked for you (Employee → Job → HR applies)." });
+  }
   const [ctx, waiting] = await Promise.all([loadContext({ employeeWhere: { id: me }, ...range }), waitingDays(me)]);
   const emp = ctx.employees[0];
   if (!emp) return NextResponse.json({ employee: null, month: range.from.slice(0, 7), today, days: [], summary: null });

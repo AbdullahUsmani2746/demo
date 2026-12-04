@@ -13,6 +13,7 @@ import { balancesFor, LeaveError, leaveYearStart } from "@/lib/hr/leave/balance"
 import { leaveYearLabel, leaveYearOf, leaveYearRange } from "@/lib/hr/leave/policy";
 import { EMPLOYEE_SELECT, employeeLite } from "@/lib/hr/attendance/sheet";
 import { dbDay, todayKey } from "@/lib/hr/time";
+import { coveredWhere } from "@/lib/hr/coverage";
 
 const LEAVE_PERMS = [HR_PERMS.leaveApply, HR_PERMS.leaveView, HR_PERMS.leaveManage, HR_PERMS.leaveApprove];
 
@@ -28,7 +29,7 @@ export const GET = hrRoute(LEAVE_PERMS, async (req, { session }) => {
   const employees = await prisma.employee.findMany({
     where: mine
       ? { id: lc.selfId }
-      : { AND: [await employeeFilter(session, sp), { hireDate: { lte: dbDay(range.to) } }, { OR: [{ status: "ACTIVE" }, { dor: { gte: dbDay(range.from) } }] }] },
+      : { AND: [await employeeFilter(session, sp), await coveredWhere("leave"), { hireDate: { lte: dbDay(range.to) } }, { OR: [{ status: "ACTIVE" }, { dor: { gte: dbDay(range.from) } }] }] },
     select: EMPLOYEE_SELECT,
     orderBy: [{ departmentId: "asc" }, { firstName: "asc" }],
   });

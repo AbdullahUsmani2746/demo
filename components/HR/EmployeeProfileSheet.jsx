@@ -36,6 +36,23 @@ function service(from, to) {
  * @param {object}   props.employee  the list row ({ id, firstName, … }) — shown while loading / without HR rights
  * @param {Function} props.onEdit    opens the edit form
  */
+// What HR does NOT cover for this person (lib/hr/coverage.js) — e.g. "Non salaried:
+// no salary, attendance, leave, loans". Nothing shown when everything applies.
+const HR_AREA_LABEL = { payroll: "salary", attendance: "attendance", leave: "leave", loans: "advances / loans" };
+function HrAppliesChip({ hr }) {
+  const off = Object.entries(hr.areas || {}).filter(([, a]) => !a.on);
+  if (!off.length) return null;
+  const own = off.some(([, a]) => a.from === "person");
+  const title = Object.entries(hr.areas || {})
+    .map(([k, a]) => `${HR_AREA_LABEL[k]}: ${a.on ? "yes" : "no"}${a.from === "person" ? " (this person)" : hr.type ? ` (${hr.type})` : ""}`)
+    .join(" · ");
+  return (
+    <span className={cn("rounded-full px-2 py-0.5 font-semibold", CHIP.warn)} title={title}>
+      {(hr.type && !own ? hr.type + ": " : "") + "no " + off.map(([k]) => HR_AREA_LABEL[k]).join(", ")}
+    </span>
+  );
+}
+
 export default function EmployeeProfileSheet({ employee, onClose, onEdit }) {
   const [month, setMonth] = useState(null);
   const id = employee?.id;
@@ -75,6 +92,7 @@ export default function EmployeeProfileSheet({ employee, onClose, onEdit }) {
               {employee.status === "ACTIVE" ? "Active" : "Inactive"}
             </span>
             {data?.shift !== undefined && <ShiftChip shift={data.shift} />}
+            {e?.hr && <HrAppliesChip hr={e.hr} />}
             {e && <span className="text-muted-foreground">Joined {e.hired} · {service(e.hired, e.left ?? new Date().toISOString().slice(0, 10))}{e.left ? ` · left ${e.left}` : ""}</span>}
           </div>
         </SheetHeader>

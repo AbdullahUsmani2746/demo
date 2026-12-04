@@ -798,6 +798,11 @@ model Designation {
 model Employement_type {
   id        Int        @id @default(autoincrement())
   name      String?    @db.VarChar(100)
+  /// What HR covers for this type (lib/hr/coverage.js) — prisma/sql/2026-12-04_hr_coverage.sql
+  hr_payroll    Boolean @default(true)
+  hr_attendance Boolean @default(true)
+  hr_leave      Boolean @default(true)
+  hr_loans      Boolean @default(true)
   employees Employee[]
 
   @@index([name])
@@ -1772,6 +1777,11 @@ model Employee {
   incomeTaxMode           String                @default("SLAB") @map("income_tax_mode") @db.VarChar(10)
   /// DIRECT | INDIRECT (Employee page → Job) — prisma/sql/2026-11-17_employee_salary_category.sql
   salaryCategory          String?               @map("salary_category") @db.VarChar(10)
+  /// One person's exception to their type's HR coverage (NULL = as the type) — lib/hr/coverage.js
+  hr_payroll              Boolean?
+  hr_attendance           Boolean?
+  hr_leave                Boolean?
+  hr_loans                Boolean?
   licCat                  String?               @db.VarChar(10) // LIC_CAT
   leaveAll                String?               @db.VarChar(10) // LEAVE_ALL
   salaryMode              Int? // SALARY_MODE
