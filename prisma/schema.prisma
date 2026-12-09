@@ -3825,6 +3825,13 @@ model AiProvider {
   kind        String    @default("anthropic") @db.VarChar(30) // anthropic | openai_compatible
   base_url    String?
   api_key_env String    @db.VarChar(80)
+  // Key kept encrypted (lib/ai/secrets.js, master key env AI_SECRETS_KEY) — never
+  // returned by an API, "[redacted]" in the audit trail. prisma/sql/2026-12-10_ai_provider_keys.sql
+  api_key_enc    String?
+  api_key_last4  String?   @db.VarChar(8)
+  api_key_set_at DateTime? @db.Timestamptz(6)
+  api_key_set_by String?   @db.VarChar(50) // User.id
+  key_source     String    @default("auto") @db.VarChar(10) // auto | database | env
   is_active   Boolean   @default(true)
   created_at  DateTime  @default(now()) @db.Timestamp(3)
   updated_at  DateTime  @default(now()) @updatedAt @db.Timestamp(3)

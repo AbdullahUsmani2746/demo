@@ -1,6 +1,7 @@
 // POST /api/ai/admin/test-model { id } — one tiny call to check a model row
 // works (key, model id, provider address). Without the provider's key it
-// answers which env variable to set, and calls nothing. Right ai.manage.
+// answers where to put it (Providers key box, or the env variable), and calls
+// nothing. Never returns the provider row or its key. Right ai.manage.
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { aiRoute, idParam, jsonBody } from "@/lib/ai/route";
@@ -18,7 +19,9 @@ export const POST = aiRoute(AI_PERMS.manage, async (req) => {
   if (!status.ready) {
     return NextResponse.json({
       ok: false,
-      message: `Not tested: ${row.provider.name} — ${status.reason}. Add ${row.provider.api_key_env}=<your key> to the server environment (.env / .env.production) and restart the app.`,
+      message:
+        `Not tested: ${row.provider.name} — ${status.reason}. Save the key on Admin → AI → Providers` +
+        (row.provider.key_source !== "database" && row.provider.api_key_env ? `, or add ${row.provider.api_key_env}=<your key> to the server environment (.env / .env.production) and restart the app.` : "."),
     });
   }
   const model = modelView(row);

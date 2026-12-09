@@ -95,5 +95,27 @@ export async function runAiPhase2({ admin, viewer, set, check }) {
     check("key set but AI_TEST_LIVE not 1: live calls skipped", true);
   }
 
+  // Provider keys saved from the screen (encrypted, lib/ai/secrets.js) — never returned.
+  const provs = await admin("GET", "/api/ai/admin/providers");
+  check("keys: the providers list never carries api_key_enc", provs.status === 200 && !JSON.stringify(provs.body).includes("api_key_enc"), `status ${provs.status}`);
+  const openai = (provs.body?.rows || []).find((p) => p.code === "openai");
+  const secrets = await admin("GET", "/api/ai/admin/secrets");
+  if (openai && !openai.key_saved) {
+    const fake = "sk-demo-not-a-real-key-7Qx9";
+    const put = await admin("PUT", `/api/ai/admin/providers/${openai.id}/key`, { key: fake });
+    if (!secrets.body?.ready) {
+      check("keys: without AI_SECRETS_KEY saving is refused, saying so", put.status === 503 && /AI_SECRETS_KEY/.test(put.body?.error || ""), `status ${put.status} ${put.body?.error || ""}`);
+    } else {
+      check("keys: a key is saved and only its last 4 come back", put.status === 200 && put.body?.api_key_last4 === "7Qx9" && !JSON.stringify(put.body).includes(fake), `status ${put.status}`);
+      const again = await admin("GET", "/api/ai/admin/providers");
+      const row = (again.body?.rows || []).find((p) => p.id === openai.id);
+      check("keys: the list shows set · last4, never the key", row?.key_saved === true && row.api_key_last4 === "7Qx9" && !JSON.stringify(again.body).includes(fake), JSON.stringify({ saved: row?.key_saved, last4: row?.api_key_last4 }));
+      const rm = await admin("PUT", `/api/ai/admin/providers/${openai.id}/key`, { remove: true });
+      check("keys: a saved key can be removed", rm.status === 200 && rm.body?.key_saved === false, `status ${rm.status}`);
+    }
+    const v = await viewer("PUT", `/api/ai/admin/providers/${openai.id}/key`, { key: fake });
+    check("keys: refused without ai.manage", v.status === 403, `status ${v.status}`);
+  }
+
   await set(ALL_OFF);
 }
