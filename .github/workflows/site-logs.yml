@@ -1,0 +1,46 @@
+# Read a demo site's recent server log (run by hand: Actions → "Site logs").
+# Read-only: prints the last lines of `docker logs`, optionally only those
+# matching a pattern (e.g. "\[ai\]"). Nothing on the server is changed.
+# Demo sites only — they hold made-up data (CLAUDE.md rule 18).
+name: Site logs
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "Site (container name)"
+        type: choice
+        options: [demo, demo2]
+        default: demo
+      grep:
+        description: "Only lines matching this pattern (blank = all)"
+        default: "\\[ai\\]"
+      lines:
+        description: "How many log lines to search"
+        default: "3000"
+
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show the log
+        uses: appleboy/ssh-action@v1.0.0
+        env:
+          SITE: ${{ inputs.site }}
+          PATTERN: ${{ inputs.grep }}
+          LINES: ${{ inputs.lines }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 2746
+          envs: SITE,PATTERN,LINES
+          script: |
+            set -eu
+            case "$SITE" in demo|demo2) ;; *) echo "unknown site"; exit 1;; esac
+            case "$LINES" in ''|*[!0-9]*) LINES=3000;; esac
+            if [ -n "$PATTERN" ]; then
+              docker logs --tail "$LINES" "$SITE" 2>&1 | grep -E -A 12 -- "$PATTERN" | tail -n 300 || echo "(no matching lines)"
+            else
+              docker logs --tail "$LINES" "$SITE" 2>&1 | tail -n 300
+            fi

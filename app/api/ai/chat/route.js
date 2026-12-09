@@ -21,6 +21,7 @@ import { anyModelReady, getRegistry } from "@/lib/ai/registry";
 import { ExplainContext } from "@/lib/ai/explain";
 import { aiFeature, aiFeatureOffText } from "@/lib/ai/features";
 import { AI_PHASE2_FEATURES } from "@/lib/ai/catalog";
+import { internalOrigin } from "@/lib/ai/requestCtx";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,10 +38,8 @@ export const POST = aiRoute(AI_PERMS.chat, async (req, { session }) => {
     return NextResponse.json({ error: NOT_CONNECTED_MESSAGE, notConnected: true }, { status: 503 });
   }
   const encoder = new TextEncoder();
-  // Tools call this server's own API: AI_INTERNAL_URL when set (e.g. behind a
-  // proxy that the server cannot reach by its public name), else the origin
-  // the request came in on.
-  const origin = (process.env.AI_INTERNAL_URL || new URL(req.url).origin).replace(/\/$/, "");
+  // Tools call this server's own API — one rule for every AI route (lib/ai/requestCtx.js).
+  const origin = internalOrigin(req);
   const conversationId = body.conversationId ? Number(body.conversationId) || null : null;
 
   const stream = new ReadableStream({
