@@ -80,6 +80,8 @@ jobs:
                 remove-env-key)
                   { $SUDO grep -v "^${KEY_NAME}=" "$envfile.bak-ai" || true; } | $SUDO tee "$envfile" > /dev/null; echo "$site: $KEY_NAME removed" ;;
               esac
+              # Private, and readable by this user — docker run --env-file reads it as this user.
+              $SUDO chown "$(id -u):$(id -g)" "$envfile" "$envfile.bak-ai"
               $SUDO chmod 600 "$envfile" "$envfile.bak-ai"
               docker stop "$site" || true
               docker rm "$site" || true
