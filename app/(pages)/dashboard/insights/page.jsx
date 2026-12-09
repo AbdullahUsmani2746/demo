@@ -600,6 +600,14 @@ function InsightsPage() {
               onFollowup={setFollowupId}
               onWhy={setWhy}
               onInfo={setInfo}
+              onExplain={(item) => ({
+                kind: "bi",
+                dashboardId: Number(activeId),
+                questionId: Number(item.questionId),
+                period,
+                name: item.name ? String(item.name).slice(0, 200) : undefined,
+                filters: Object.entries(filters || {}).filter(([, v]) => v?.length).map(([f, value]) => ({ field: f, value })),
+              })}
               onApprovals={approvals?.isApprover ? () => setShowApprovals(true) : undefined}
               hidden={hidden}
               order={prefs.order}

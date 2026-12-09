@@ -4,7 +4,7 @@
 // behind the row, the older drill-down link and the line items. Opens on a row
 // click or Enter; Esc closes it.
 import React from "react";
-import { ArrowRight, FileText, ListTree } from "lucide-react";
+import { ArrowRight, FileText, ListTree, Sparkles } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cellText, fieldText, formatValue, isNumericCol, numValue, rawValue } from "./layout";
 
@@ -61,11 +61,11 @@ export function FieldGroups({ model, row, amounts = "full", compact = false }) {
   );
 }
 
-// actions: [{ key, label, onClick, kind: "drill" | "voucher" | "lines" | "legacy", primary }]
+// actions: [{ key, label, onClick, kind: "drill" | "voucher" | "lines" | "legacy" | "ai", primary }]
 export function ActionButtons({ actions, className = "" }) {
   if (!actions?.length) return null;
   const icon = (kind) =>
-    kind === "voucher" ? <FileText className="h-4 w-4" /> : kind === "lines" ? <ListTree className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />;
+    kind === "voucher" ? <FileText className="h-4 w-4" /> : kind === "lines" ? <ListTree className="h-4 w-4" /> : kind === "ai" ? <Sparkles className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />;
   return (
     <div className={`flex flex-wrap gap-2 ${className}`}>
       {actions.map((a, i) => (

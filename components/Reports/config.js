@@ -807,6 +807,151 @@ export const REPORT_CONFIG = {
       { field: "tokensCached", label: "Cached In", type: "number" },
     ],
   },
+  // What the AI watch rules found (feature ai.watch, lib/ai/watch/,
+  // lib/reports/aiFindings.js). Its own right ai.watch.view (config.permission).
+  // Each row opens the voucher behind it (tran_id + tran_code, rule 15).
+  aiFindings: {
+    title: "AI Findings",
+    description: "Unusual entries found by the watch rules (Admin → AI → Watch rules): the rule, the facts, the AI's explanation, and who saw / dismissed / resolved it",
+    apiEndpoint: "/api/reports/aiFindings",
+    permission: "ai.watch.view",
+    showSummary: true,
+    filters: [
+      { name: "dateFrom", label: "Found from", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
+      { name: "dateTo", label: "Found to", type: "date", required: true, default: new Date() },
+      {
+        name: "status",
+        label: "Status",
+        type: "select",
+        options: [
+          { value: "", label: "All" },
+          { value: "active", label: "Open or seen" },
+          { value: "open", label: "Open" },
+          { value: "seen", label: "Seen" },
+          { value: "dismissed", label: "Dismissed" },
+          { value: "resolved", label: "Resolved" },
+        ],
+        default: { value: "", label: "All" },
+      },
+      {
+        name: "severity",
+        label: "Severity",
+        type: "select",
+        options: [
+          { value: "", label: "All" },
+          { value: "high", label: "High" },
+          { value: "medium", label: "Medium" },
+          { value: "low", label: "Low" },
+        ],
+        default: { value: "", label: "All" },
+      },
+      { name: "rule", label: "Rule", type: "select", options: "aiWatchRules", apiEndpoint: "/api/ai/watch/rules", valueKey: "id", nameKey: "label", clearable: true },
+    ],
+    columns: [
+      { field: "found_at", headerName: "Found", width: 18, type: "date" },
+      { field: "dated", headerName: "Entry date", width: 12, type: "date" },
+      { field: "record_ref", headerName: "Entry", width: 22 },
+      { field: "rule", headerName: "Rule", width: 24 },
+      { field: "severity", headerName: "Severity", width: 10 },
+      { field: "status", headerName: "Status", width: 10 },
+      { field: "finding", headerName: "What was found", width: 60 },
+      { field: "explanation", headerName: "AI explanation", width: 60 },
+      { field: "decided_by", headerName: "Decided by", width: 18 },
+      { field: "decided_at", headerName: "Decided", width: 18, type: "date" },
+      { field: "note", headerName: "Note", width: 30 },
+    ],
+    layout: {
+      pinned: ["found_at", "record_ref"],
+      groups: [
+        { id: "what", label: "Finding", fields: ["rule", "severity", "finding", "explanation"], foldTo: "finding" },
+        { id: "decision", label: "Decision", fields: ["status", "decided_by", "decided_at", "note"], foldTo: "status" },
+      ],
+      views: [
+        { id: "all", label: "Everything" },
+        { id: "open", label: "To look at", fields: ["found_at", "record_ref", "rule", "severity", "status", "finding"] },
+      ],
+      defaultView: "all",
+      card: { title: "record_ref", subtitle: "rule", figures: ["status", "severity"] },
+    },
+    highlightRow: (row) => row.severity === "high" && row.status === "open",
+    summaryFields: [
+      { field: "findings", label: "Findings", type: "number" },
+      { field: "open", label: "Open", type: "number" },
+      { field: "seen", label: "Seen", type: "number" },
+      { field: "dismissed", label: "Dismissed", type: "number" },
+      { field: "resolved", label: "Resolved", type: "number" },
+    ],
+  },
+  // Days of stock cover (feature ai.stockCover, lib/ai/stockCover.js): available
+  // stock now (less what pending approvals hold) ÷ average daily use. No AI —
+  // "Explain" on the report asks the assistant about it. Drill: Stock Ledger.
+  stockCover: {
+    title: "Stock Cover",
+    description: "Days of stock left per item (or item and godown): stock available now, less what vouchers waiting for approval hold, divided by the average daily use over the last days — next to the re-order level",
+    apiEndpoint: "/api/reports/stockCover",
+    showSummary: true,
+    filters: [
+      {
+        name: "view",
+        label: "Show",
+        type: "select",
+        options: [
+          { value: "item", label: "Per item (all godowns)" },
+          { value: "godown", label: "Per item and godown" },
+        ],
+        default: { value: "item", label: "Per item (all godowns)" },
+      },
+      { name: "godown", label: "Warehouse", type: "select", nameKeys: ["id", "godown"], options: "godowns", apiEndpoint: "/api/setup/godowns?includeInactive=true", clearable: true },
+      { name: "category", label: "Category", nameKey: "ic_name", type: "select", options: "itemCategories", apiEndpoint: "/api/setup/item_categories", clearable: true },
+      { name: "item", label: "Item", type: "select", multiple: true, options: "items", apiEndpoint: "/api/setup/items", clearable: true, valueKey: "itcd", nameKeys: ["code", "item"], separator: " - " },
+      { name: "lookbackDays", label: "Average use over (days, blank = Admin → AI)", type: "number" },
+      { name: "warnDays", label: "Warn under (days, blank = Admin → AI)", type: "number" },
+      { name: "onlyShort", label: "Only items needing attention", type: "checkbox", default: false },
+    ],
+    columns: [
+      { field: "code", headerName: "Code", width: 12 },
+      { field: "item", headerName: "Item", width: 32 },
+      { field: "category", headerName: "Category", width: 18 },
+      { field: "godown_name", headerName: "Warehouse", width: 18 },
+      { field: "unit", headerName: "Unit", width: 8 },
+      { field: "stock", headerName: "Stock", width: 12, type: "number" },
+      { field: "pending_out", headerName: "Held by approvals", width: 12, type: "number" },
+      { field: "available", headerName: "Available", width: 12, type: "number" },
+      { field: "used", headerName: "Used in period", width: 12, type: "number" },
+      { field: "avg_daily_use", headerName: "Avg daily use", width: 12, type: "number" },
+      { field: "days_cover", headerName: "Days of cover", width: 12, type: "number" },
+      { field: "re_order", headerName: "Re-order level", width: 12, type: "number" },
+      { field: "status", headerName: "Status", width: 18 },
+    ],
+    layout: {
+      pinned: ["code", "item"],
+      groups: [
+        { id: "stock", label: "Stock now", fields: ["stock", "pending_out", "available"], foldTo: "available" },
+        { id: "use", label: "Use", fields: ["used", "avg_daily_use"], foldTo: "avg_daily_use" },
+        { id: "cover", label: "Cover", fields: ["days_cover", "re_order", "status"], foldTo: "days_cover" },
+      ],
+      card: { title: "item", subtitle: "code", figures: ["available", "avg_daily_use", "days_cover", "status"] },
+    },
+    highlightRow: (row) => row.status === "Out of stock",
+    blinkCellsPurple: (row) => row.status === "Under warning days" || row.status === "Below re-order level",
+    drill: [
+      {
+        label: "Open stock ledger",
+        when: (row) => !!row.itcd,
+        href: (row) => {
+          const to = new Date();
+          const from = new Date(to.getFullYear(), to.getMonth(), to.getDate() - (Number(row.lookback_days) || 30) + 1);
+          return stockLedgerHref({ item: row.itcd, dateFrom: format(from, "dd-MM-yyyy"), dateTo: format(to, "dd-MM-yyyy"), godown: row.godown_id || undefined });
+        },
+      },
+    ],
+    summaryFields: [
+      { field: "items", label: "Items", type: "number" },
+      { field: "outOfStock", label: "Out of stock", type: "number" },
+      { field: "underWarning", label: "Under warning days", type: "number" },
+      { field: "belowReorder", label: "Below re-order", type: "number" },
+    ],
+  },
   purchase: {
     // PDF (current view): every column on one page width — font shrinks,
     // long text wraps; never split into column parts (wideExport.js).

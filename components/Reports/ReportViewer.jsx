@@ -110,6 +110,8 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { voucherHref, voucherLabel } from "@/lib/vouchers/voucherLink";
 import WideTable from "./WideTable";
+import { useExplainEnabled } from "@/components/ai/ExplainButton";
+import { openExplain, plainFilters, plainRow } from "@/lib/ai/explainClient";
 import ReportSummary from "./ReportSummary";
 import {
   ReportFilterChips,
@@ -190,6 +192,8 @@ const ReportViewer = ({ reportType }) => {
   // Settings → Features: filters / options / columns marked `feature: "<key>"`
   // show only while that feature is on (lib/features/apply.js).
   const { values: featureValues } = useFeatures();
+  // Explain (feature ai.explain): the report — or one row — against the period before.
+  const explainOn = useExplainEnabled();
   const config = useMemo(() => applyReportFeatures(rawConfig, featureValues), [rawConfig, featureValues]);
   // Print Preview States
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
@@ -4747,6 +4751,18 @@ const ReportViewer = ({ reportType }) => {
                   loading: compareOn && prevFetching,
                   onToggle: setCompareOn,
                 }}
+                onExplain={
+                  explainOn
+                    ? (row) =>
+                        openExplain({
+                          kind: "report",
+                          report: reportType,
+                          title: typeof config?.title === "string" ? config.title.slice(0, 200) : undefined,
+                          filters: plainFilters(filters),
+                          ...(row ? { row: plainRow(row) } : {}),
+                        })
+                    : undefined
+                }
               />
             ) : (
               <>

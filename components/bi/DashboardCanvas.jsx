@@ -14,6 +14,17 @@ import { useEffect, useMemo, useState } from "react";
 import Widget from "./Widget";
 import { AlertTile, HeroCard, MiniCard, alertSeverity, alertValue } from "./Cards";
 import { formatFull } from "./format";
+import ExplainButton from "@/components/ai/ExplainButton";
+
+// "Explain" on a figure: onExplain(item) → the Explain context (lib/ai/explainClient.js);
+// the button hides itself unless feature ai.explain (+ ai.assistant) is on and
+// the person holds ai.chat. A small button in the card's bottom-right corner.
+function ExplainCorner({ onExplain, r, it }) {
+  if (!onExplain || !r?.result) return null;
+  return (
+    <ExplainButton compact className="absolute bottom-2 right-2 z-[1]" title={`Explain ${r.name || "this figure"}`} getContext={() => onExplain({ ...r, questionId: it.questionId })} />
+  );
+}
 
 export const sectionAnchor = (s) => `sec-${s.id}`;
 
@@ -44,7 +55,7 @@ function Skeletons({ kind, count }) {
   return null;
 }
 
-export default function DashboardCanvas({ layout, results = {}, period, loading, onDrill, onFollowup, onInfo, onWhy, onApprovals, compare = true, dashboardId, updatedAt, hidden, order, events, only }) {
+export default function DashboardCanvas({ layout, results = {}, period, loading, onDrill, onFollowup, onInfo, onWhy, onApprovals, onExplain, compare = true, dashboardId, updatedAt, hidden, order, events, only }) {
   // "Seen" on attention tiles: per browser, per dashboard; a tile comes back
   // by itself when its figure changes.
   const [seen, setSeen] = useState({});
@@ -126,12 +137,17 @@ export default function DashboardCanvas({ layout, results = {}, period, loading,
                       compare,
                       onOpen: drillOf(it, r) ? () => drillOf(it, r)({}) : undefined,
                     };
-                    return s.kind === "hero" ? (
-                      <HeroCard key={it.id} {...props} description={r.description} datasetLabel={r.datasetLabel} period={period} updatedAt={updatedAt}
-                        onInfo={onInfo ? () => onInfo({ ...r, questionId: it.questionId }) : undefined}
-                        onWhy={onWhy && !r.result.meta?.pointInTime ? () => onWhy({ ...r, questionId: it.questionId }) : undefined} />
-                    ) : (
-                      <MiniCard key={it.id} {...props} />
+                    return (
+                      <div key={it.id} className="relative h-full">
+                        {s.kind === "hero" ? (
+                          <HeroCard {...props} description={r.description} datasetLabel={r.datasetLabel} period={period} updatedAt={updatedAt}
+                            onInfo={onInfo ? () => onInfo({ ...r, questionId: it.questionId }) : undefined}
+                            onWhy={onWhy && !r.result.meta?.pointInTime ? () => onWhy({ ...r, questionId: it.questionId }) : undefined} />
+                        ) : (
+                          <MiniCard {...props} />
+                        )}
+                        {!r.result.meta?.pointInTime && <ExplainCorner onExplain={onExplain} r={r} it={it} />}
+                      </div>
                     );
                   })}
                 </div>
@@ -177,6 +193,7 @@ export default function DashboardCanvas({ layout, results = {}, period, loading,
                       actionLabel={t.options.opens === "approvals" && onApprovals ? "Review" : undefined}
                       onSeen={t.options.opens === "approvals" && onApprovals ? onApprovals : () => toggleSeen(t.it.questionId, t.stamp)}
                       onOpen={drillOf(t.it, t.r) ? () => drillOf(t.it, t.r)({}) : undefined}
+                      explain={onExplain && !t.r.result.meta?.pointInTime ? <ExplainButton compact title={`Explain ${t.r.name}`} getContext={() => onExplain({ ...t.r, questionId: t.it.questionId })} /> : null}
                     />
                   ))}
                 </div>
@@ -194,7 +211,8 @@ export default function DashboardCanvas({ layout, results = {}, period, loading,
               {items.map((it) => {
                 const r = results[it.questionId];
                 return (
-                  <div key={it.id} className={`bi-w${it.width || 1}`}>
+                  <div key={it.id} className={`bi-w${it.width || 1} relative`}>
+                    <ExplainCorner onExplain={!r?.result?.meta?.pointInTime ? onExplain : null} r={r} it={it} />
                     <Widget
                       name={r?.name ?? "…"}
                       description={r?.description}

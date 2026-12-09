@@ -36,6 +36,7 @@ import {
   Layers,
   Pin,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -186,6 +187,9 @@ const WideTable = forwardRef(function WideTable(
     // Previous period for "Compare with previous period" (ReportViewer):
     // { available, on, rows, loading, onToggle(bool) }
     compare,
+    // Explain (feature ai.explain — ReportViewer passes it only when on):
+    // onExplain(null) = the report, onExplain(row) = one row.
+    onExplain,
   },
   ref,
 ) {
@@ -1203,6 +1207,16 @@ const WideTable = forwardRef(function WideTable(
         >
           <Copy className="h-3.5 w-3.5" /> Copy
         </button>
+        {onExplain && (
+          <button
+            type="button"
+            onClick={() => onExplain(null)}
+            title="Explain this report against the period before (AI assistant)"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#800000]/30 bg-background px-2.5 text-[12.5px] font-medium text-[#800000] hover:bg-[#800000]/5"
+          >
+            <Sparkles className="h-3.5 w-3.5" /> Explain
+          </button>
+        )}
         <HighlightMenu
           reportType={reportType}
           columns={model.columns.map((c) => ({ key: c.key, headerName: c.headerName, numeric: isNumericCol(c) }))}
@@ -1393,7 +1407,7 @@ const WideTable = forwardRef(function WideTable(
       figures={figures}
       actions={
         selected
-          ? actionsFor(selected).map((a) => ({
+          ? [...actionsFor(selected), ...(onExplain ? [{ key: "ai-explain", label: "Explain", kind: "ai", onClick: () => onExplain(selected) }] : [])].map((a) => ({
               ...a,
               // close the panel first — the next step may be a modal or another page
               onClick: () => {

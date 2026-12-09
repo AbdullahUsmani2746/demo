@@ -157,7 +157,7 @@ export function alertSeverity(result, options = {}) {
   return Number(f?.value) ? 1 : 0;
 }
 
-export function AlertTile({ name, result, options = {}, seen, onSeen, onOpen, actionLabel }) {
+export function AlertTile({ name, result, options = {}, seen, onSeen, onOpen, actionLabel, explain = null }) {
   const f = alertValue(result);
   const key = ruleColorKey(f?.value, options.rules);
   const parts = valueParts(f?.value, f?.format);
@@ -168,6 +168,7 @@ export function AlertTile({ name, result, options = {}, seen, onSeen, onOpen, ac
         <span className="lbl">{name}</span>
         <span className="fig num">{parts.value}{parts.unit && <small> {parts.unit}</small>}</span>
       </button>
+      {explain}
       {onSeen && (
         <button type="button" className="bi-btn act" onClick={onSeen} aria-pressed={seen}>
           {actionLabel || (seen ? "Unsee" : "Seen")}

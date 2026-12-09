@@ -8,7 +8,9 @@
 //   Settings   history, rows per tool, retention, masked fields, instructions, suggestions, grounding
 //   Help index the user guide indexed for search_help
 //   Test       one tiny call per model
-// API keys are never shown — only "ready" or "key not set (env NAME)".
+// API keys are never shown: a key saved with the key button is stored
+// encrypted (ProviderKeyButton.jsx) — only "set · ends with …last4", the source
+// in use and "ready" / why not.
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,6 +28,9 @@ import { useRoles } from "@/hooks/useRoles";
 import { AI_EFFORTS, AI_PROVIDER_KINDS, AI_TIERS } from "@/lib/ai/catalog";
 import { cn } from "@/lib/utils";
 import EntityTab from "@/components/ai/admin/EntityTab";
+import PersonPicker from "@/components/ai/admin/PersonPicker";
+import ProviderKeyButton, { keyLine } from "@/components/ai/admin/ProviderKeyButton";
+import { ApprovalFactsTab, StockCoverTab, SummariesTab, WatchTab } from "@/components/ai/admin/Phase2Tabs";
 
 const Chip = ({ tone = "muted", children }) => <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold", CHIP[tone])}>{children}</span>;
 const usd = (n) => `$${Number(n || 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
@@ -65,14 +70,26 @@ function ProvidersTab() {
     <EntityTab
       entity="providers"
       title="Providers"
-      blank={{ code: "", name: "", kind: "openai_compatible", base_url: "", api_key_env: "", is_active: true }}
-      toBody={({ id, code, name, kind, base_url, api_key_env, is_active }) => ({ id, code, name, kind, base_url: base_url || null, api_key_env, is_active })}
+      blank={{ code: "", name: "", kind: "openai_compatible", base_url: "", api_key_env: "", key_source: "auto", is_active: true }}
+      toBody={({ id, code, name, kind, base_url, api_key_env, key_source, is_active }) => ({ id, code, name, kind, base_url: base_url || null, api_key_env: api_key_env || "", key_source: key_source || "auto", is_active })}
+      actions={(r) => <ProviderKeyButton provider={r} compact />}
       fields={[
         { name: "code", label: "Code", placeholder: "e.g. openrouter" },
         { name: "name", label: "Name", placeholder: "e.g. OpenRouter" },
         { name: "kind", label: "Kind", type: "select", options: AI_PROVIDER_KINDS },
         { name: "base_url", label: "Address (blank = the provider's own)", placeholder: "e.g. https://openrouter.ai/api/v1", hint: "For OpenAI-compatible servers: OpenRouter, Groq, a local Ollama (http://host:11434/v1) …" },
-        { name: "api_key_env", label: "Env variable holding the API key", placeholder: "e.g. OPENROUTER_API_KEY", hint: "The key itself is set on the server (.env), never here. Ends with _API_KEY, _KEY or _TOKEN." },
+        {
+          name: "key_source",
+          label: "Key from",
+          type: "select",
+          options: [
+            { value: "auto", label: "Saved key, else the env variable" },
+            { value: "database", label: "Saved key only (key button)" },
+            { value: "env", label: "Env variable only" },
+          ],
+          hint: "Save the key itself with the key button on the list — it is stored encrypted and never shown again.",
+        },
+        { name: "api_key_env", label: "Env variable holding the API key (optional with “Saved key only”)", placeholder: "e.g. OPENROUTER_API_KEY", hint: "Set on the server (.env) when the key is kept there. Ends with _API_KEY, _KEY or _TOKEN." },
         { name: "is_active", label: "Active", type: "switch" },
       ]}
       columns={[
@@ -80,14 +97,14 @@ function ProvidersTab() {
         { key: "name", label: "Name" },
         { key: "kind", label: "Kind" },
         { key: "base_url", label: "Address", render: (r) => r.base_url || <span className="text-muted-foreground">default</span> },
-        { key: "api_key_env", label: "Key (env)", render: (r) => <code className="text-xs">{r.api_key_env}</code> },
+        { key: "api_key_env", label: "Key", render: (r) => <><p className="text-xs">{keyLine(r)}</p>{r.api_key_env && <code className="text-[11px] text-muted-foreground">env {r.api_key_env}</code>}<p className="text-[11px] text-muted-foreground">from: {r.key_source || "auto"}{r.ready ? ` · using ${r.source === "database" ? "saved key" : "env"}` : ""}</p></> },
         { key: "ready", label: "Status", render: (r) => (r.ready ? <Chip tone="ok">ready</Chip> : <Chip tone="warn">{r.reason}</Chip>) },
         { key: "is_active", label: "Active", render: (r) => (r.is_active ? "Yes" : "No") },
       ]}
       card={(r) => (
         <>
           <p className="font-semibold">{r.name} <span className="text-xs text-muted-foreground">({r.code})</span></p>
-          <p className="text-xs text-muted-foreground">{r.kind} · env {r.api_key_env}</p>
+          <p className="text-xs text-muted-foreground">{r.kind}{r.api_key_env ? ` · env ${r.api_key_env}` : ""} · {keyLine(r)}</p>
           <p className="mt-1">{r.ready ? <Chip tone="ok">ready</Chip> : <Chip tone="warn">{r.reason}</Chip>}</p>
         </>
       )}
@@ -138,7 +155,7 @@ function ModelsTab() {
       ]}
       columns={[
         { key: "label", label: "Model", render: (r) => <><p className="font-medium">{r.label}</p><code className="text-[11px] text-muted-foreground">{r.model_id}</code></> },
-        { key: "provider", label: "Provider", render: (r) => <>{r.provider?.name}<p>{r.provider_ready ? <Chip tone="ok">ready</Chip> : <Chip tone="warn">key not set (env {r.provider?.api_key_env})</Chip>}</p></> },
+        { key: "provider", label: "Provider", render: (r) => <>{r.provider?.name}<p>{r.provider_ready ? <Chip tone="ok">ready</Chip> : <Chip tone="warn">{r.provider_reason || "key not set"}</Chip>}</p></> },
         { key: "tier", label: "Tier", render: (r) => <Chip tone="brand">{r.tier}</Chip> },
         { key: "price", label: "In / Out / Cached per 1M", right: true, render: (r) => `${usd(r.input_cost_per_m)} / ${usd(r.output_cost_per_m)} / ${usd(r.cached_input_cost_per_m)}` },
         { key: "max_output_tokens", label: "Max out", right: true },
@@ -152,7 +169,7 @@ function ModelsTab() {
           <p className="font-semibold">{r.label} <Chip tone="brand">{r.tier}</Chip></p>
           <p className="text-xs text-muted-foreground">{r.provider?.name} · {r.model_id}</p>
           <p className="text-xs">{usd(r.input_cost_per_m)} in / {usd(r.output_cost_per_m)} out per 1M</p>
-          {!r.provider_ready && <p className="mt-1"><Chip tone="warn">key not set (env {r.provider?.api_key_env})</Chip></p>}
+          {!r.provider_ready && <p className="mt-1"><Chip tone="warn">{r.provider_reason || "key not set"}</Chip></p>}
         </>
       )}
     />
@@ -244,24 +261,6 @@ function RoutesTab() {
         </>
       )}
     />
-  );
-}
-
-function PersonPicker({ value, onChange }) {
-  const [search, setSearch] = useState("");
-  const q = useQuery({ queryKey: ["ai-admin", "people", search], queryFn: () => api(`/api/ai/admin/people?search=${encodeURIComponent(search)}`) });
-  const people = q.data?.people || [];
-  return (
-    <div className="space-y-1.5">
-      <Input placeholder="Search name or email…" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)} className="w-full">
-        <option value="">Pick a person…</option>
-        {value && !people.some((p) => p.id === value) && <option value={value}>{value}</option>}
-        {people.map((p) => (
-          <option key={p.id} value={p.id}>{p.name || p.email} — {p.email}</option>
-        ))}
-      </NativeSelect>
-    </div>
   );
 }
 
@@ -484,6 +483,10 @@ export default function AiAdmin() {
       { id: "routes", label: "Routing", el: <RoutesTab /> },
       { id: "budgets", label: "Budgets", el: <BudgetsTab /> },
       { id: "settings", label: "Settings", el: <SettingsTab /> },
+      { id: "summaries", label: "Explain & summaries", el: <SummariesTab /> },
+      { id: "watch", label: "Watch rules", el: <WatchTab /> },
+      { id: "stockCover", label: "Stock cover", el: <StockCoverTab /> },
+      { id: "approvalFacts", label: "Approval facts", el: <ApprovalFactsTab /> },
       { id: "help", label: "Help index", el: <HelpTab /> },
       { id: "test", label: "Test", el: <TestTab /> },
     ],
@@ -509,7 +512,7 @@ export default function AiAdmin() {
         )}
         {!off && providers.data && ready.length === 0 && (
           <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            No provider is connected yet: set the API key named on a provider (e.g. ANTHROPIC_API_KEY) in the server environment and restart the app. Until then the chat shows “not connected”.
+            No provider is connected yet: save its API key with the key button on Providers (stored encrypted; needs the server's AI_SECRETS_KEY), or set the env variable named on the provider (e.g. ANTHROPIC_API_KEY) and restart. Until then the chat shows “not connected”.
           </p>
         )}
         <section className="min-w-0 rounded-xl border border-border bg-background p-3 sm:p-5">
