@@ -57,7 +57,9 @@ jobs:
           script: |
             set -eu
             IMAGE=ghcr.io/${{ secrets.GHCR_USERNAME }}/demo:latest
-            get() { grep -E "^$1=" "$2" 2>/dev/null | head -1 | cut -d= -f2- || true; }
+            # ~/demo may belong to another user — write the same way setup-demo2 does.
+            SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo -n"
+            get() { $SUDO grep -E "^$1=" "$2" 2>/dev/null | head -1 | cut -d= -f2- || true; }
             MASTER=""
             if [ "$ACTION" = "master-key" ]; then
               for s in demo demo2; do [ -z "$MASTER" ] && MASTER=$(get AI_SECRETS_KEY ~/$s/.env); done
@@ -66,19 +68,19 @@ jobs:
             for site in $SITES; do
               case "$site" in demo) port=3030; uploads=/var/www/uploads;; demo2) port=3031; uploads=/var/www/uploads-demo2;; *) echo "unknown site $site"; exit 1;; esac
               envfile=~/$site/.env
-              [ -f "$envfile" ] || { echo "$site: $envfile not found"; exit 1; }
-              cp "$envfile" "$envfile.bak-ai"
+              $SUDO test -f "$envfile" || { echo "$site: $envfile not found"; exit 1; }
+              $SUDO cp -p "$envfile" "$envfile.bak-ai"
               case "$ACTION" in
                 master-key)
                   if [ -n "$(get AI_SECRETS_KEY "$envfile")" ]; then echo "$site: AI_SECRETS_KEY already set — kept"
-                  else printf 'AI_SECRETS_KEY=%s\n' "$MASTER" >> "$envfile"; echo "$site: AI_SECRETS_KEY created"; fi ;;
+                  else printf 'AI_SECRETS_KEY=%s\n' "$MASTER" | $SUDO tee -a "$envfile" > /dev/null; echo "$site: AI_SECRETS_KEY created"; fi ;;
                 set-env-key)
-                  grep -v "^${KEY_NAME}=" "$envfile.bak-ai" > "$envfile" || true
-                  printf '%s=%s\n' "$KEY_NAME" "$AI_KEY" >> "$envfile"; echo "$site: $KEY_NAME set" ;;
+                  { $SUDO grep -v "^${KEY_NAME}=" "$envfile.bak-ai" || true; printf '%s=%s\n' "$KEY_NAME" "$AI_KEY"; } | $SUDO tee "$envfile" > /dev/null
+                  echo "$site: $KEY_NAME set" ;;
                 remove-env-key)
-                  grep -v "^${KEY_NAME}=" "$envfile.bak-ai" > "$envfile" || true; echo "$site: $KEY_NAME removed" ;;
+                  { $SUDO grep -v "^${KEY_NAME}=" "$envfile.bak-ai" || true; } | $SUDO tee "$envfile" > /dev/null; echo "$site: $KEY_NAME removed" ;;
               esac
-              chmod 600 "$envfile" "$envfile.bak-ai"
+              $SUDO chmod 600 "$envfile" "$envfile.bak-ai"
               docker stop "$site" || true
               docker rm "$site" || true
               docker run -d --env-file "$envfile" -p 127.0.0.1:$port:3030 -v "$uploads":/app/public/uploads --name "$site" --restart unless-stopped "$IMAGE" > /dev/null
