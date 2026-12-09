@@ -3,6 +3,8 @@
 //   ?status=AWAITING                              finished-goods process orders with no QC yet
 //                                                 (finished = Settings → Production setup)
 //   ?search=  process order no / batch no / item code or name / QC barcode
+//   ?from=&to=   period (YYYY-MM-DD): the QC's manufacturing date, else (not dated
+//                yet) its process order's date; awaiting orders by their date
 //   ?page=&pageSize=   (no pageSize = every row)
 //   ?batches=1         distinct batch numbers (report filters)
 // Always returns counts per status so the screen's tabs show them.
@@ -10,7 +12,8 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { authorize, authErrorResponse } from "@/lib/auth/route";
 import { getProductionSetup } from "@/lib/production/setup";
-import { isoDay, QC_STATUS_ORDER } from "@/lib/quality/qc";
+import { feature } from "@/lib/features/server";
+import { attemptLimitOf, attemptState, isoDay, QC_STATUS_ORDER } from "@/lib/quality/qc";
 
 const SORTS = { proc_ord_no: "proc_ord_no", batch_no: "batch_no", mfg_date: "mfg_date", itcd: "itcd", status: "status" };
 
@@ -38,6 +41,16 @@ function planSearchWhere(search) {
   return { OR: or };
 }
 
+/** "YYYY-MM-DD" → Date at the start / end of that day, or null. */
+function dayEdge(v, end) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || "")) return null;
+  const d = new Date(`${v}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return null;
+  if (end) d.setHours(23, 59, 59, 999);
+  else d.setHours(0, 0, 0, 0);
+  return d;
+}
+
 export async function GET(req) {
   try {
     await authorize();
@@ -59,15 +72,19 @@ export async function GET(req) {
     const status = (sp.get("status") || "").toUpperCase();
     const sortField = SORTS[sp.get("sortField")] || "proc_ord_no";
     const sortOrder = (sp.get("sortOrder") || "desc").toLowerCase() === "asc" ? "asc" : "desc";
+    const from = dayEdge(sp.get("from"), false);
+    const to = dayEdge(sp.get("to"), true);
+    const range = from || to ? { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } : null;
+    const qcPeriod = range ? { OR: [{ mfg_date: range }, { mfg_date: null, productionPlanMaster: { is: { dated: range } } }] } : null;
 
     const setup = await getProductionSetup();
     const awaitingWhere = {
       qualityMaster: { is: null },
       finished_id: { not: null },
       item: { ic_id: { in: setup.finishedCategoryIds } },
-      AND: [{ OR: [{ status: null }, { status: { not: "Cancelled" } }] }],
+      AND: [{ OR: [{ status: null }, { status: { not: "Cancelled" } }] }, ...(range ? [{ dated: range }] : [])],
     };
-    const qcBase = { proc_ord_no: { not: null } };
+    const qcBase = { proc_ord_no: { not: null }, ...(qcPeriod ? { AND: [qcPeriod] } : {}) };
 
     // Counts per status (+ awaiting), for the tabs.
     const [grouped, awaitingCount] = await Promise.all([
@@ -111,15 +128,32 @@ export async function GET(req) {
           details: { orderBy: { attempt_date: "desc" }, take: 1, select: { attempt_date: true, attempt_no: true, reject_reason: true } },
         },
       });
-      const reasons = rows.length
-        ? await prisma.qualityDetail.findMany({
-            where: { master_id: { in: rows.map((r) => r.id) }, reject_reason: { not: null } },
-            orderBy: [{ attempt_no: "desc" }, { id: "desc" }],
-            select: { master_id: true, reject_reason: true },
-          })
-        : [];
-      const reasonOf = new Map();
-      for (const r of reasons) if (!reasonOf.has(r.master_id)) reasonOf.set(r.master_id, r.reject_reason);
+      // Attempt and reason per QC (lib/quality/qc.js attemptState): the hold
+      // reason while On hold, else the reason of the last closed attempt.
+      const [allDetails, limit] = await Promise.all([
+        rows.length
+          ? prisma.qualityDetail.findMany({
+              where: { master_id: { in: rows.map((r) => r.id) } },
+              select: { id: true, master_id: true, attempt_no: true, parameter_name: true, reject_reason: true, quality_standard: true },
+            })
+          : [],
+        feature("quality.maxAttempts").then(attemptLimitOf),
+      ]);
+      const detailsOf = new Map();
+      for (const d of allDetails) {
+        if (!detailsOf.has(d.master_id)) detailsOf.set(d.master_id, []);
+        detailsOf.get(d.master_id).push(d);
+      }
+      const stateOf = new Map(rows.map((r) => [r.id, attemptState(detailsOf.get(r.id) || [], r.status)]));
+      const reasonOf = (r) => {
+        const st = stateOf.get(r.id);
+        if (r.status === "HOLD") return st.holdReason || "";
+        // A failed batch sent for re-test keeps that reason on a note of the next attempt.
+        const retest = r.status === "REWORK" && st.notes.filter((n) => n.quality_standard === "REWORK" && n.attempt_no === st.open).pop();
+        if (retest) return retest.reject_reason || "";
+        if (r.status === "REJECTED" || r.status === "REWORK") return st.reasonOf.get(st.closed[st.closed.length - 1]) || "";
+        return "";
+      };
       data = rows.map((r) => ({
         id: r.proc_ord_no,
         qc_id: r.id,
@@ -133,9 +167,10 @@ export async function GET(req) {
         expiry_date: isoDay(r.expiry_date) || null,
         batch_size: r.batch_size ?? 0,
         attempt_date: r.details?.[0]?.attempt_date ?? null,
-        attempt_no: r.details?.[0]?.attempt_no ?? null,
+        attempt_no: stateOf.get(r.id).current,
+        attempt_limit: limit,
         status: r.status,
-        reason: ["REJECTED", "HOLD", "REWORK"].includes(r.status) ? reasonOf.get(r.id) || "" : "",
+        reason: reasonOf(r),
         approved_by: r.approved_by || "",
         remarks: r.remarks || "",
         plan_status: r.productionPlanMaster?.status || "",

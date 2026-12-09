@@ -1,8 +1,13 @@
 // /api/forms/qualitycontrol/[id] — the QC sheet of process order [id].
-//   GET   the sheet (lib/quality/productionQc.js loadProductionQc)
-//   POST  { parameters?, mfg_date?, expiry_date?, remarks? }  save the current attempt
-//         { status, reason, confirmFail? }                    take a decision
+//   GET   the sheet (lib/quality/productionQc.js loadProductionQc), with its
+//         history from the audit trail
+//   POST  { attempt_no?, parameters?, mfg_date?, expiry_date?, remarks? }  save the open attempt
+//         (the screen auto-saves; attempt_no = the attempt it typed into — refused
+//         when a decision meanwhile closed it)
+//         { status, reason, confirmFail? }   take a decision (Pass / On hold /
+//         Back to testing / Re-test / Fail — lib/quality/qc.js nextStatuses)
 //         (both in one body: results are saved first, then the decision)
+//   A save-only POST answers without the history (`saved_at` for the screen's indicator).
 import { NextResponse } from "next/server";
 import { authorize, authErrorResponse, guard } from "@/lib/auth/route";
 import { decideProductionQc, loadProductionQc, QcError, saveProductionResults } from "@/lib/quality/productionQc";
@@ -55,7 +60,7 @@ export const POST = guard("qualityControl.manage", async (req, context) => {
     let decided = null;
     if (body.status) decided = await decideProductionQc(id, body, session);
 
-    const sheet = await loadProductionQc(id);
+    const sheet = await loadProductionQc(id, undefined, { history: Boolean(decided) });
     const message = decided
       ? decided.status === "APPROVED"
         ? `Passed — batch ${decided.batch_no}`
@@ -63,7 +68,15 @@ export const POST = guard("qualityControl.manage", async (req, context) => {
       : saved?.attempt_no
         ? `Attempt ${saved.attempt_no} saved`
         : "Saved";
-    return NextResponse.json({ ok: true, message, batch_no: decided?.batch_no ?? sheet.master.batch_no, status: sheet.master.status, sheet });
+    return NextResponse.json({
+      ok: true,
+      message,
+      decided: Boolean(decided),
+      saved_at: new Date().toISOString(),
+      batch_no: decided?.batch_no ?? sheet.master.batch_no,
+      status: sheet.master.status,
+      sheet,
+    });
   } catch (err) {
     return fail(err);
   }
