@@ -188,7 +188,7 @@ SELECT r.code, r.label, r.description, r.keywords, r.priority,
     ('report', 'Run a report',
      'Questions answered by running one or a few ERP reports for a period: sales, purchases, stock, ledgers, receivables, payables, production, HR figures, and explaining a report on screen.',
      ARRAY['report','sales','sale','purchase','stock','ledger','outstanding','receivable','payable','dispatch','grn','production','trial balance','total','this month','last month','today','explain'],
-     30, ARRAY['claude-sonnet-5-5','claude-opus-5-5'], 6),
+     30, ARRAY['claude-haiku-5-5','claude-sonnet-5-5','claude-opus-5-5'], 6),
     ('analysis', 'Analysis and comparison',
      'Deeper analysis across several reports or periods: trends, comparisons, why a figure changed, margins, forecasts, ranking and recommendations.',
      ARRAY['why','compare','comparison','trend','analyse','analyze','analysis','increase','decrease','margin','forecast','growth','reason','insight'],
@@ -198,7 +198,7 @@ SELECT r.code, r.label, r.description, r.keywords, r.priority,
      ARRAY[]::text[], 900, ARRAY['claude-haiku-5-5'], 1),
     ('default', 'Everything else',
      'Any question about the company''s ERP data that fits no other route.',
-     ARRAY[]::text[], 1000, ARRAY['claude-sonnet-5-5','claude-opus-5-5'], 6)
+     ARRAY[]::text[], 1000, ARRAY['claude-haiku-5-5','claude-sonnet-5-5','claude-opus-5-5'], 6)
   ) AS r(code, label, description, keywords, priority, models, rounds)
 ON CONFLICT (code) DO NOTHING;
 
