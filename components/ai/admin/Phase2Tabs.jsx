@@ -30,7 +30,7 @@ import PersonPicker from "@/components/ai/admin/PersonPicker";
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** The whole aiSettings object, one sub-key edited, saved as a whole (the server checks every value). */
-function useAiSettings() {
+export function useAiSettings() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["ai-admin", "settings"], queryFn: () => api("/api/ai/admin/settings") });
   const [v, setV] = useState(null);
@@ -55,7 +55,7 @@ function useAiSettings() {
   return { v, setV, setSub, save, saving, defaults: q.data?.defaults };
 }
 
-function FeatureNote({ featureKey, label }) {
+export function FeatureNote({ featureKey, label }) {
   const features = useFeatures();
   if (features.isLoading || aiFeatureOn(features, featureKey)) return null;
   return (
@@ -65,7 +65,7 @@ function FeatureNote({ featureKey, label }) {
   );
 }
 
-function Num({ label, value, onChange, hint, step }) {
+export function Num({ label, value, onChange, hint, step }) {
   return (
     <div className="space-y-1">
       <Label className="text-xs font-semibold">{label}</Label>
@@ -83,7 +83,7 @@ function Text({ label, value, onChange, hint, placeholder }) {
     </div>
   );
 }
-function Toggle({ label, checked, onChange }) {
+export function Toggle({ label, checked, onChange }) {
   return (
     <div className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
       <Label className="text-sm">{label}</Label>
@@ -91,14 +91,14 @@ function Toggle({ label, checked, onChange }) {
     </div>
   );
 }
-function SaveBar({ s }) {
+export function SaveBar({ s }) {
   return (
     <div className="flex flex-wrap gap-2">
       <Button onClick={s.save} disabled={s.saving}>{s.saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Save</Button>
     </div>
   );
 }
-const Loading = () => <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>;
+export const Loading = () => <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>;
 
 // ── Explain & morning summary ────────────────────────────────────────────────
 export function SummariesTab() {

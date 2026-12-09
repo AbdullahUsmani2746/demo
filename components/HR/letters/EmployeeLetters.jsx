@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import WritingHelpButton from "@/components/ai/WritingHelpButton";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, BRAND_BTN } from "@/components/HR/shared";
 import { esc, letterhead, printDocument } from "@/components/HR/printDoc";
@@ -313,7 +314,10 @@ function IssueLetterDialog({ employee, defaults, onClose, onIssued }) {
               <Input value={preview.subject} onChange={(e) => setPreview({ ...preview, subject: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <Label>Text — adjust it if needed</Label>
+              <div className="flex items-center gap-1">
+                <Label>Text — adjust it if needed</Label>
+                <WritingHelpButton className="ml-auto" value={preview.body} onAccept={(t) => setPreview({ ...preview, body: t })} />
+              </div>
               <Textarea rows={16} className="font-serif text-[13px] leading-relaxed" value={preview.body} onChange={(e) => setPreview({ ...preview, body: e.target.value })} />
             </div>
           </div>
@@ -480,7 +484,10 @@ function LetterTextsDialog({ onClose }) {
               <Input value={t.subject} onChange={(e) => setTexts({ ...texts, [kind]: { ...t, subject: e.target.value } })} />
             </div>
             <div className="space-y-1">
-              <Label>Text</Label>
+              <div className="flex items-center gap-1">
+                <Label>Text</Label>
+                <WritingHelpButton className="ml-auto" value={t.body} onAccept={(v) => setTexts({ ...texts, [kind]: { ...t, body: v } })} />
+              </div>
               <Textarea rows={16} className="font-serif text-[13px] leading-relaxed" value={t.body} onChange={(e) => setTexts({ ...texts, [kind]: { ...t, body: e.target.value } })} />
             </div>
             <div className="rounded-md bg-muted/60 p-3 text-xs">

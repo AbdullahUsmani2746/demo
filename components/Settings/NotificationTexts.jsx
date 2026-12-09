@@ -17,6 +17,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import WritingHelpButton from "@/components/ai/WritingHelpButton";
 import { Button } from "@/components/ui/button";
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter,
@@ -298,7 +299,10 @@ export function TemplateSheet({ event, open, onOpenChange, meta, onSave, saving 
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between">
               <label htmlFor="tpl-message" className="text-[12.5px] font-semibold text-foreground/80">Message</label>
-              <span className="text-xs tabular-nums text-muted-foreground">{message.length}/{limits.message}</span>
+              <span className="flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
+                {!readOnly && <WritingHelpButton value={message} onAccept={(t) => setMessage(t.slice(0, limits.message))} />}
+                {message.length}/{limits.message}
+              </span>
             </div>
             <Textarea
               id="tpl-message"

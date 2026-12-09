@@ -11,13 +11,17 @@
 //     thumbs up / down
 //   · suggested questions for the current page (Admin → AI → Settings)
 //   · no provider key on the server yet → a plain "not connected" message
+//   · phase 3: a "draft" source (prepare_draft, feature ai.draftFromChat) is an
+//     "Open draft" button that fills its form (lib/ai/drafts/openClient.js);
+//     the scan button (feature ai.billScan, right ai.scan) opens the bill scan;
+//     "Drafts" opens My AI drafts — nothing is ever saved from the chat
 //   · Explain (feature ai.explain, lib/ai/explainClient.js openExplain()): opens
 //     with the facts the ERP worked out (POST /api/ai/explain — shown even with
 //     no key), then the assistant explains them (POST /api/ai/chat + explain)
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { AlertTriangle, ArrowUp, Bot, ChevronLeft, FileText, Loader2, MessageSquarePlus, Plus, Settings2, Sparkles, Square, ThumbsDown, ThumbsUp, Trash2, Wrench } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { AlertTriangle, ArrowUp, Bot, ChevronLeft, ExternalLink, FileText, Loader2, MessageSquarePlus, Plus, ScanLine, Settings2, Sparkles, Square, ThumbsDown, ThumbsUp, Trash2, Wrench } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,6 +30,9 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import Markdown from "@/components/ai/Markdown";
 import { EXPLAIN_EVENT } from "@/lib/ai/explainClient";
+import { AI_PERMS, AI_PHASE3_FEATURES, aiFeatureOn } from "@/lib/ai/catalog";
+import { openDraftInForm } from "@/lib/ai/drafts/openClient";
+import ScanBillDialog from "@/components/ai/ScanBillDialog";
 
 async function getJson(url, opts = {}) {
   const res = await fetch(url, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } });
@@ -67,12 +74,46 @@ async function readSse(res, onEvent) {
   }
 }
 
+/** A draft prepared from the chat: open it straight in its form (the person checks and saves it). */
+function DraftChip({ source }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const open = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { draft } = await getJson(`/api/ai${source.href.replace("/accounting/ai", "")}`);
+      const r = openDraftInForm(draft, router.push);
+      if (!r.ok) setError(r.reason);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="flex w-full flex-wrap items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2 py-1.5">
+      <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+      <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{source.label.replace(/^Open draft: /, "")}</span>
+      <Button size="sm" className="h-7 gap-1 px-2 text-xs" onClick={open} disabled={busy}>
+        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <ExternalLink className="h-3 w-3" />} Open draft
+      </Button>
+      <Link href={source.href} className="text-[11px] text-primary underline">checks</Link>
+      {error && <span className="w-full text-[11px] text-red-700">{error}</span>}
+      <span className="w-full text-[10.5px] text-muted-foreground">Not saved — check it in the form and save it yourself.</span>
+    </span>
+  );
+}
+
 function SourceChips({ sources }) {
   if (!sources?.length) return null;
   return (
     <div className="mt-2 flex flex-wrap gap-1.5">
       {sources.map((s, i) =>
-        s.href ? (
+        s.type === "draft" && s.href ? (
+          <DraftChip key={i} source={s} />
+        ) : s.href ? (
           <Link key={i} href={s.href} className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10">
             <FileText className="h-3 w-3 shrink-0" />
             <span className="truncate">{s.label}</span>
@@ -143,7 +184,8 @@ function AssistantMessage({ m, onRate }) {
   );
 }
 
-function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
+function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canScan = false, hasDrafts = false }) {
+  const [scanOpen, setScanOpen] = useState(false);
   const [status, setStatus] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [showList, setShowList] = useState(false);
@@ -346,6 +388,11 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
         </div>
         {!showList && (
           <>
+            {hasDrafts && (
+              <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" asChild>
+                <Link href="/accounting/ai/drafts">Drafts</Link>
+              </Button>
+            )}
             <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => setShowList(true)}>
               History
             </Button>
@@ -425,6 +472,11 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
             }}
           >
             <div className="flex items-end gap-2">
+              {canScan && (
+                <Button type="button" size="icon" variant="outline" className="h-11 w-11 shrink-0" onClick={() => setScanOpen(true)} aria-label="Scan a bill into a draft" title="Scan a bill into a draft">
+                  <ScanLine className="h-4 w-4" />
+                </Button>
+              )}
               <Textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -453,6 +505,7 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
           </form>
         </>
       )}
+      {canScan && <ScanBillDialog open={scanOpen} onOpenChange={setScanOpen} />}
     </div>
   );
 }
@@ -507,7 +560,17 @@ export default function AssistantPanel() {
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-md md:max-w-lg">
-          {open && <ChatBody pathname={pathname} convId={convId} setConvId={setConvId} explain={explain} onExplainTaken={() => setExplain(null)} />}
+          {open && (
+            <ChatBody
+              pathname={pathname}
+              convId={convId}
+              setConvId={setConvId}
+              explain={explain}
+              onExplainTaken={() => setExplain(null)}
+              canScan={aiFeatureOn(features, AI_PHASE3_FEATURES.billScan) && can(AI_PERMS.scan)}
+              hasDrafts={aiFeatureOn(features, AI_PHASE3_FEATURES.billScan) || aiFeatureOn(features, AI_PHASE3_FEATURES.draftFromChat)}
+            />
+          )}
         </SheetContent>
       </Sheet>
     </>

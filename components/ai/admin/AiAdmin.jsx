@@ -31,6 +31,7 @@ import EntityTab from "@/components/ai/admin/EntityTab";
 import PersonPicker from "@/components/ai/admin/PersonPicker";
 import ProviderKeyButton, { keyLine } from "@/components/ai/admin/ProviderKeyButton";
 import { ApprovalFactsTab, StockCoverTab, SummariesTab, WatchTab } from "@/components/ai/admin/Phase2Tabs";
+import { PrepareTab } from "@/components/ai/admin/Phase3Tabs";
 
 const Chip = ({ tone = "muted", children }) => <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold", CHIP[tone])}>{children}</span>;
 const usd = (n) => `$${Number(n || 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
@@ -487,6 +488,7 @@ export default function AiAdmin() {
       { id: "watch", label: "Watch rules", el: <WatchTab /> },
       { id: "stockCover", label: "Stock cover", el: <StockCoverTab /> },
       { id: "approvalFacts", label: "Approval facts", el: <ApprovalFactsTab /> },
+      { id: "prepare", label: "Drafts & scans", el: <PrepareTab /> },
       { id: "help", label: "Help index", el: <HelpTab /> },
       { id: "test", label: "Test", el: <TestTab /> },
     ],

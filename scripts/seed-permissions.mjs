@@ -196,6 +196,9 @@ const SPECIAL = [
   // AI phase 2 — watch list (feature ai.watch, prisma/sql/2026-12-10_ai_phase2.sql)
   ["ai.watch.view", "Administration", "See the AI watch list and the AI Findings report (unusual entries found by the watch rules)"],
   ["ai.watch.decide", "Administration", "Mark AI watch findings as seen, dismissed or resolved (with a note)"],
+  // AI phase 3 — drafts (features ai.billScan / ai.draftFromChat, prisma/sql/2026-12-11_ai_phase3.sql)
+  ["ai.scan", "Administration", "Scan a bill / customer PO / payment slip into a draft form (the person still checks and saves it)"],
+  ["ai.draft", "Administration", "Let the AI assistant prepare draft documents from the chat (the person still checks and saves them)"],
 ];
 
 const titleise = (s) =>
