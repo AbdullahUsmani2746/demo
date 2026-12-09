@@ -25,6 +25,9 @@ import { getRateBuildupReport, rateBuildupSummary } from "@/lib/reports/rateBuil
 import { isEmptyPackingLine, PACKING_MODE_LABEL, packingModeOf } from "@/lib/packing/returnable";
 import { getProductionSummaryReport, productionSummarySummary } from "@/lib/reports/productionSummary";
 import { getAiUsageReport, aiUsageSummary } from "@/lib/reports/aiUsage";
+import { getAiFindingsReport, aiFindingsSummary } from "@/lib/reports/aiFindings";
+import { getStockCoverReport, stockCoverSummary } from "@/lib/reports/stockCover";
+import { aiFeature, aiFeatureOffText } from "@/lib/ai/features";
 import { packingOnSales, PACKING_IN_COGS_FEATURE } from "@/lib/costing/packingOnSales";
 import { getFundsFlowReport } from "@/lib/reports/fundsFlow";
 import { getFundsPositionReport } from "@/lib/reports/fundsPosition";
@@ -1197,6 +1200,20 @@ export async function GET(request, { params }) {
         }
         data = await getAiUsageReport(filters);
         summary = aiUsageSummary(data);
+        break;
+
+      // What the AI watch rules found (lib/reports/aiFindings.js) — features ai.assistant + ai.watch
+      case "aiFindings":
+        if (!(await aiFeature("ai.watch"))) return NextResponse.json({ error: aiFeatureOffText("ai.watch") }, { status: 403 });
+        data = await getAiFindingsReport(filters);
+        summary = aiFindingsSummary(data);
+        break;
+
+      // Days of stock cover per item / godown (lib/ai/stockCover.js) — features ai.assistant + ai.stockCover
+      case "stockCover":
+        if (!(await aiFeature("ai.stockCover"))) return NextResponse.json({ error: aiFeatureOffText("ai.stockCover") }, { status: 403 });
+        data = await getStockCoverReport(filters);
+        summary = stockCoverSummary(data);
         break;
 
       // Issued vs produced per item, process orders only (lib/reports/productionSummary.js)

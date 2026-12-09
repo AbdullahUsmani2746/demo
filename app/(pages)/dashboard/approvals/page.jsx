@@ -33,6 +33,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { api, BRAND_BTN, EmptyState, PageHeader } from "@/components/HR/shared";
 import useKeyboardShortcuts from "@/hooks/useKeyboardShortcuts";
 import { HR_APPROVAL_TYPES } from "@/lib/hr/approvalTypes";
+import ApprovalFacts from "@/components/ai/ApprovalFacts";
 
 // ── Look-ups ───────────────────────────────────────────────────────────────
 
@@ -477,6 +478,9 @@ function Detail({ id, onClose, onChanged }) {
                 </div>
               </div>
             </div>
+
+            {/* Facts worked out by the ERP (feature ai.approvalSummary; hidden when off) */}
+            {d.request.status === "pending" && <ApprovalFacts id={String(id)} />}
 
             {d.chain && <ChainProgress chain={d.chain} />}
 

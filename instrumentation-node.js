@@ -93,18 +93,46 @@ export async function registerJobs() {
     { timezone: "Asia/Karachi" },
   );
 
-  // 08:00 morning summary of each recipient's own dashboard (lib/bi/morning.js;
-  // who gets it: Admin → Notifications → "Morning summary (8:00)").
+  // Morning summary of each recipient's own dashboard (lib/bi/morning.js;
+  // who gets it: Admin → Notifications → "Morning summary (8:00)"). Checked
+  // every hour: 08:00 for everyone, or — with Settings → Features
+  // "ai.morningSummary" on — each person's own hour (Admin → AI → Summaries).
   cron.default.schedule(
-    "0 8 * * *",
+    "0 * * * *",
     async () => {
       try {
         const { runMorningSummaries } = await import("./lib/bi/morning.js");
         // Not runAsSystem: the figures must follow "Hide off books" like any
         // screen does (lib/prisma.js skips that filter for system jobs).
-        console.log("[cron] Morning summaries sent:", await runMorningSummaries());
+        const sent = await runMorningSummaries();
+        if (sent) console.log("[cron] Morning summaries sent:", sent);
       } catch (error) {
         console.error("[cron] Morning summary failed:", error);
+      }
+    },
+    { timezone: "Asia/Karachi" },
+  );
+
+  // AI phase 2 (lib/ai/*), each behind its own feature — nothing runs while off.
+  // Every 5 minutes: the watch rules when their interval has passed (Admin → AI
+  // → Watch rules, lib/ai/watch/run.js) and the daily stock-out warning from its
+  // time (Admin → AI → Stock cover, lib/ai/stockCoverJob.js). System jobs.
+  cron.default.schedule(
+    "*/5 * * * *",
+    async () => {
+      try {
+        const { runWatchIfDue } = await import("./lib/ai/watch/run.js");
+        const r = await runAsSystem("AI watch rules", runWatchIfDue);
+        if (r?.rules?.some((x) => x.found || x.error)) console.log("[cron] AI watch rules:", r.rules);
+      } catch (error) {
+        console.error("[cron] AI watch rules failed:", error);
+      }
+      try {
+        const { runStockCoverWarning } = await import("./lib/ai/stockCoverJob.js");
+        const r = await runAsSystem("AI stock-out warning", () => runStockCoverWarning());
+        if (r) console.log("[cron] AI stock-out warning:", r);
+      } catch (error) {
+        console.error("[cron] AI stock-out warning failed:", error);
       }
     },
     { timezone: "Asia/Karachi" },
@@ -134,6 +162,6 @@ export async function registerJobs() {
   }
 
   console.log(
-    "[instrumentation] Cron jobs registered: invoice-knockoff-matching (01:30, 20:00 Asia/Karachi), monthly-sales-team-mis (1st @ 02:30 Asia/Karachi), bi-followups (every 30 min 07-21, escalations 09:00), hr-attendance-machines (every 15 min)",
+    "[instrumentation] Cron jobs registered: invoice-knockoff-matching (01:30, 20:00 Asia/Karachi), monthly-sales-team-mis (1st @ 02:30 Asia/Karachi), bi-followups (every 30 min 07-21, escalations 09:00), morning-summary (hourly check, 08:00 unless ai.morningSummary), ai-watch + ai-stock-cover (every 5 min, behind their features), hr-attendance-machines (every 15 min)",
   );
 }

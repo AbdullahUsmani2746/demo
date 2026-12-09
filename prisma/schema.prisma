@@ -3955,3 +3955,61 @@ model AiDoc {
   @@index([source], map: "ai_docs_source_idx")
   @@map("ai_docs")
 }
+
+/// AI phase 2 — watch rules (feature ai.watch, lib/ai/watch/*). The kind is code
+/// (lib/ai/watch/detectors.js); every number is in params (lib/ai/watch/kinds.js).
+/// prisma/sql/2026-12-10_ai_phase2.sql
+model AiWatchRule {
+  id          Int         @id @default(autoincrement())
+  code        String      @unique @db.VarChar(60)
+  label       String      @db.VarChar(150)
+  kind        String      @db.VarChar(30) // rate_jump | duplicate_bill | odd_hours | big_amount | wastage_jump
+  params      Json        @default("{}")
+  severity    String      @default("medium") @db.VarChar(10) // low | medium | high
+  description String?
+  is_active   Boolean     @default(false)
+  created_at  DateTime    @default(now()) @db.Timestamp(3)
+  updated_at  DateTime    @default(now()) @updatedAt @db.Timestamp(3)
+  findings    AiFinding[]
+
+  @@map("ai_watch_rules")
+}
+
+/// What a watch rule found (one per rule + ref_key). A person's decision
+/// (seen / dismissed / resolved, note) is audited (lib/prisma.js).
+model AiFinding {
+  id                Int         @id @default(autoincrement())
+  rule_id           Int
+  ref_key           String      @db.VarChar(120) // e.g. line:123, tran:456, pair:1:2 — unique per rule
+  tran_id           Int?
+  tran_code         Int?
+  record_ref        String?     @db.VarChar(120)
+  dated             DateTime?   @db.Timestamp(3) // the entry's own date
+  found_at          DateTime    @default(now()) @db.Timestamp(3)
+  severity          String      @default("medium") @db.VarChar(10)
+  facts             Json        @default("{}")
+  facts_text        String?
+  explanation       String? // written by the AI from the facts (figure-checked), else null
+  explanation_model String?     @db.VarChar(100)
+  status            String      @default("open") @db.VarChar(12) // open | seen | dismissed | resolved
+  decided_by        String?     @db.VarChar(50)
+  decided_at        DateTime?   @db.Timestamp(3)
+  note              String?     @db.VarChar(500)
+  rule              AiWatchRule @relation(fields: [rule_id], references: [id], onDelete: Restrict)
+
+  @@unique([rule_id, ref_key])
+  @@index([status, found_at(sort: Desc)], map: "ai_findings_status_idx")
+  @@index([tran_id], map: "ai_findings_tran_idx")
+  @@map("ai_findings")
+}
+
+/// Where the AI background jobs keep their place (watermark, last run). Not audited.
+model AiJobState {
+  code        String    @id @db.VarChar(60)
+  last_run_at DateTime? @db.Timestamp(3)
+  watermark   BigInt?
+  info        Json?
+  updated_at  DateTime  @default(now()) @db.Timestamp(3)
+
+  @@map("ai_job_state")
+}

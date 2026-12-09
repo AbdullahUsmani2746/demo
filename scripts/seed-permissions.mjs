@@ -193,6 +193,9 @@ const SPECIAL = [
   ["ai.chat", "Administration", "Use the AI assistant (answers only from reports and records the person may open)"],
   ["ai.manage", "Administration", "Set up the AI assistant: providers, models, routing, budgets, settings (Admin → AI)"],
   ["ai.usage.view", "Administration", "View the AI Usage report (questions, tokens and cost per user / model / route)"],
+  // AI phase 2 — watch list (feature ai.watch, prisma/sql/2026-12-10_ai_phase2.sql)
+  ["ai.watch.view", "Administration", "See the AI watch list and the AI Findings report (unusual entries found by the watch rules)"],
+  ["ai.watch.decide", "Administration", "Mark AI watch findings as seen, dismissed or resolved (with a note)"],
 ];
 
 const titleise = (s) =>
@@ -273,7 +276,7 @@ function reportCategory(reportType) {
   // lib/hr/reports/catalog.js and carry category "hr" in REPORT_CONFIG.
   if (/^hr[A-Z]/.test(reportType)) return "hr";
   const categories = {
-    stock: ["stock", "stockActivity", "stockActivityView", "stockLedger", "stockMetrics", "tradingMargin", "monthlyStock", "monthlyStockValuation", "stockActivityWithRate", "stockWithCost", "fgstock", "fgdailystock"],
+    stock: ["stock", "stockCover", "stockActivity", "stockActivityView", "stockLedger", "stockMetrics", "tradingMargin", "monthlyStock", "monthlyStockValuation", "stockActivityWithRate", "stockWithCost", "fgstock", "fgdailystock"],
     production: ["productionCosting", "materialProduction", "materialIssuance", "directMaterialIssuanceCost", "bom", "qc", "orderQc", "qcParameters", "batchCosting", "batchBalance", "batchLedger", "processOrderReconciliation", "productionSummary", "processOrderTiming", "pendingReport", "productionPlanning", "costOfGoodsManufactured", "masterSample", "rmc", "dailyProduction", "monthWiseRMMovingAverage", "rmCosting"],
     sales: ["sale", "saleOrder", "isoTimeline", "saleOrderToDispatch", "saleReturn", "posTransactions", "posDailySales", "posSalesByItem", "posSalesByPayment", "posSalesByCashier", "posReturns", "customerAging", "salesPerformanceWeekly", "dispatch", "dispatchReturn", "dailyDispatch", "salesOrderBalance", "salesTeamMis", "customerMargin", "costOfSales", "customerFile", "ilfile", "pcfile", "prfile"],
     purchase: ["purchase", "purchaseOrder", "purchaseReturn", "grn", "grnReturn", "purchaseOrderBalance", "materialprocurement", "materialprocurementenquiry", "importedMaterialStock", "importedMaterialinTransit", "importedMaterialDeals", "costOfGoodsSold", "dataChecking", "exbondReport", "purchasingfile"],

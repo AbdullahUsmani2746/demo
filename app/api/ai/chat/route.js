@@ -8,6 +8,9 @@
 //     sources { sources: [{ type, label, href }] }
 //     done    { messageId, conversationId, verified, unverified, model, route, cost, tokens, latencyMs }
 //     error   { message, status }
+//   body.explain (optional): an Explain context (lib/ai/explain.js) — needs
+//   Settings → Features "ai.explain"; the answer starts from the report /
+//   dashboard figures the ERP works out for it.
 // Right ai.chat, feature ai.assistant (lib/ai/route.js). Read-only: the
 // tools call the report / voucher APIs with this person's own cookies.
 import { aiRoute, jsonBody } from "@/lib/ai/route";
@@ -15,12 +18,20 @@ import { runChat } from "@/lib/ai/chat";
 import { NextResponse } from "next/server";
 import { AI_PERMS, NOT_CONNECTED_MESSAGE } from "@/lib/ai/catalog";
 import { anyModelReady, getRegistry } from "@/lib/ai/registry";
+import { ExplainContext } from "@/lib/ai/explain";
+import { aiFeature, aiFeatureOffText } from "@/lib/ai/features";
+import { AI_PHASE2_FEATURES } from "@/lib/ai/catalog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const POST = aiRoute(AI_PERMS.chat, async (req, { session }) => {
   const body = await jsonBody(req);
+  let explain = null;
+  if (body.explain) {
+    if (!(await aiFeature(AI_PHASE2_FEATURES.explain))) return NextResponse.json({ error: aiFeatureOffText(AI_PHASE2_FEATURES.explain) }, { status: 403 });
+    explain = ExplainContext.parse(body.explain);
+  }
   // No provider key on the server yet → a plain answer, not a stream.
   if (!anyModelReady(await getRegistry())) {
     return NextResponse.json({ error: NOT_CONNECTED_MESSAGE, notConnected: true }, { status: 503 });
@@ -54,6 +65,7 @@ export const POST = aiRoute(AI_PERMS.chat, async (req, { session }) => {
           pageTitle: typeof body.pageTitle === "string" ? body.pageTitle.slice(0, 200) : null,
           emit,
           signal: req.signal,
+          explain,
         });
       } catch (error) {
         const status = error?.status || 500;

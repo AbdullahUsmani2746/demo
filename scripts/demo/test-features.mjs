@@ -13,6 +13,7 @@ import { runPlanLab } from "./features/planLab.mjs";
 import { runAccountingPort } from "./features/accounting.mjs";
 import { runCostingPort } from "./features/costing.mjs";
 import { runAiAssistant } from "./features/aiAssistant.mjs";
+import { runAiPhase2 } from "./features/aiPhase2.mjs";
 const prisma = new PrismaClient();
 const BASE = process.argv.includes("--base") ? process.argv[process.argv.indexOf("--base") + 1] : (process.env.DEMO_BASE_URL || "http://localhost:3000");
 
@@ -221,6 +222,9 @@ try {
 
   // AI assistant: refused while off; Admin → AI, status, no-key behaviour (scripts/demo/features/aiAssistant.mjs)
   await runAiAssistant({ admin, viewer, set, check });
+
+  // AI phase 2: Explain facts, watch rules / findings, stock cover, approval facts (scripts/demo/features/aiPhase2.mjs)
+  await runAiPhase2({ admin, viewer, set, check });
 
   // 9. Audit trail in words (always on) + Sale Order line edit stamps
   {

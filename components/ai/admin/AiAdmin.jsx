@@ -26,6 +26,8 @@ import { useRoles } from "@/hooks/useRoles";
 import { AI_EFFORTS, AI_PROVIDER_KINDS, AI_TIERS } from "@/lib/ai/catalog";
 import { cn } from "@/lib/utils";
 import EntityTab from "@/components/ai/admin/EntityTab";
+import PersonPicker from "@/components/ai/admin/PersonPicker";
+import { ApprovalFactsTab, StockCoverTab, SummariesTab, WatchTab } from "@/components/ai/admin/Phase2Tabs";
 
 const Chip = ({ tone = "muted", children }) => <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold", CHIP[tone])}>{children}</span>;
 const usd = (n) => `$${Number(n || 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
@@ -244,24 +246,6 @@ function RoutesTab() {
         </>
       )}
     />
-  );
-}
-
-function PersonPicker({ value, onChange }) {
-  const [search, setSearch] = useState("");
-  const q = useQuery({ queryKey: ["ai-admin", "people", search], queryFn: () => api(`/api/ai/admin/people?search=${encodeURIComponent(search)}`) });
-  const people = q.data?.people || [];
-  return (
-    <div className="space-y-1.5">
-      <Input placeholder="Search name or email…" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <NativeSelect value={value || ""} onChange={(e) => onChange(e.target.value)} className="w-full">
-        <option value="">Pick a person…</option>
-        {value && !people.some((p) => p.id === value) && <option value={value}>{value}</option>}
-        {people.map((p) => (
-          <option key={p.id} value={p.id}>{p.name || p.email} — {p.email}</option>
-        ))}
-      </NativeSelect>
-    </div>
   );
 }
 
@@ -484,6 +468,10 @@ export default function AiAdmin() {
       { id: "routes", label: "Routing", el: <RoutesTab /> },
       { id: "budgets", label: "Budgets", el: <BudgetsTab /> },
       { id: "settings", label: "Settings", el: <SettingsTab /> },
+      { id: "summaries", label: "Explain & summaries", el: <SummariesTab /> },
+      { id: "watch", label: "Watch rules", el: <WatchTab /> },
+      { id: "stockCover", label: "Stock cover", el: <StockCoverTab /> },
+      { id: "approvalFacts", label: "Approval facts", el: <ApprovalFactsTab /> },
       { id: "help", label: "Help index", el: <HelpTab /> },
       { id: "test", label: "Test", el: <TestTab /> },
     ],

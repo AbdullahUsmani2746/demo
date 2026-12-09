@@ -11,6 +11,9 @@
 //     thumbs up / down
 //   · suggested questions for the current page (Admin → AI → Settings)
 //   · no provider key on the server yet → a plain "not connected" message
+//   · Explain (feature ai.explain, lib/ai/explainClient.js openExplain()): opens
+//     with the facts the ERP worked out (POST /api/ai/explain — shown even with
+//     no key), then the assistant explains them (POST /api/ai/chat + explain)
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -22,6 +25,7 @@ import { useFeatures } from "@/hooks/useFeatures";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import Markdown from "@/components/ai/Markdown";
+import { EXPLAIN_EVENT } from "@/lib/ai/explainClient";
 
 async function getJson(url, opts = {}) {
   const res = await fetch(url, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } });
@@ -102,6 +106,11 @@ function AssistantMessage({ m, onRate }) {
             ))}
           </div>
         )}
+        {m.facts && (
+          <p className="mb-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            Worked out by the ERP{m.factsNote ? ` · ${m.factsNote}` : ""}
+          </p>
+        )}
         {m.error ? (
           <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{m.error}</p>
         ) : m.text ? (
@@ -134,7 +143,7 @@ function AssistantMessage({ m, onRate }) {
   );
 }
 
-function ChatBody({ pathname, convId, setConvId }) {
+function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
   const [status, setStatus] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [showList, setShowList] = useState(false);
@@ -209,15 +218,15 @@ function ChatBody({ pathname, convId, setConvId }) {
     }
   };
 
-  const ask = async (q) => {
+  const ask = async (q, opts = {}) => {
     const question = String(q ?? input).trim();
-    if (!question || busy) return;
+    if (!question || (busy && !opts.explain)) return;
     setInput("");
     setBusy(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     const answer = { role: "assistant", text: "", tools: [], sources: [], pending: true };
-    setMessages((list) => [...list, { role: "user", text: question }, answer]);
+    setMessages((list) => [...list, ...(opts.silent ? [] : [{ role: "user", text: question }]), answer]);
     const patch = (fn) =>
       setMessages((list) => {
         const copy = [...list];
@@ -228,7 +237,13 @@ function ChatBody({ pathname, convId, setConvId }) {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, conversationId: convId, page: pathname, pageTitle: typeof document !== "undefined" ? document.title : null }),
+        body: JSON.stringify({
+          question,
+          conversationId: opts.explain ? null : convId,
+          page: pathname,
+          pageTitle: typeof document !== "undefined" ? document.title : null,
+          ...(opts.explain ? { explain: opts.explain } : {}),
+        }),
         signal: ctrl.signal,
       });
       if (!res.ok || !res.body) {
@@ -267,6 +282,49 @@ function ChatBody({ pathname, convId, setConvId }) {
       abortRef.current = null;
     }
   };
+
+  // Explain: the ERP's facts first (no key needed), then the assistant's words.
+  const explainRun = useRef(0);
+  useEffect(() => {
+    if (!explain) return;
+    onExplainTaken();
+    const run = ++explainRun.current;
+    const stale = () => run !== explainRun.current;
+    (async () => {
+      abortRef.current?.abort();
+      setConvId(null);
+      setShowList(false);
+      setMessages([{ role: "assistant", pending: true, text: "", tools: [] }]);
+      setBusy(true);
+      let facts;
+      try {
+        facts = await getJson("/api/ai/explain", { method: "POST", body: JSON.stringify({ context: explain }) });
+      } catch (e) {
+        if (!stale()) setMessages([{ role: "assistant", error: e.message }]);
+        setBusy(false);
+        return;
+      }
+      if (stale()) return;
+      setMessages([
+        { role: "user", text: facts.question },
+        { role: "assistant", text: facts.markdown, facts: true, sources: (facts.links || []).map((l) => ({ type: "report", label: l.label, href: l.href })) },
+      ]);
+      let st = status;
+      try {
+        st = st || (await getJson(`/api/ai/status?page=${encodeURIComponent(pathname || "")}`));
+      } catch {
+        st = null;
+      }
+      setBusy(false);
+      if (stale()) return;
+      if (st?.ready) ask(facts.question, { explain, silent: true });
+      else
+        setMessages((list) =>
+          list.map((m, i) => (i === list.length - 1 ? { ...m, factsNote: "the AI is not connected, so these are the figures only" } : m)),
+        );
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [explain]);
 
   const notReady = status && !status.ready;
 
@@ -405,7 +463,20 @@ export default function AssistantPanel() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [convId, setConvId] = useState(null);
+  const [explain, setExplain] = useState(null);
   const enabled = features.on("ai.assistant") && !loading && can("ai.chat");
+
+  // An Explain button anywhere (lib/ai/explainClient.js) opens the panel with its context.
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const onExplain = (e) => {
+      if (!e.detail) return;
+      setExplain({ ...e.detail });
+      setOpen(true);
+    };
+    window.addEventListener(EXPLAIN_EVENT, onExplain);
+    return () => window.removeEventListener(EXPLAIN_EVENT, onExplain);
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -436,7 +507,7 @@ export default function AssistantPanel() {
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-md md:max-w-lg">
-          {open && <ChatBody pathname={pathname} convId={convId} setConvId={setConvId} />}
+          {open && <ChatBody pathname={pathname} convId={convId} setConvId={setConvId} explain={explain} onExplainTaken={() => setExplain(null)} />}
         </SheetContent>
       </Sheet>
     </>
