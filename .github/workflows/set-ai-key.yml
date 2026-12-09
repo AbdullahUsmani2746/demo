@@ -1,0 +1,86 @@
+# AI keys on the demo sites (run by hand: Actions → "AI keys" → Run workflow).
+#
+#   master-key  — make sure each site's .env has AI_SECRETS_KEY, the master key
+#                 that encrypts the AI provider API keys stored in the database
+#                 (Admin → AI → Providers). Generated ON THE SERVER with openssl,
+#                 never printed, never leaves the server; an existing one is kept
+#                 (replacing it would make the stored keys unreadable). demo2
+#                 reuses demo's so a copied database still reads its keys.
+#   set-env-key — optional: put a provider key from a GitHub secret into .env
+#                 (for servers that keep keys in .env instead of the database).
+#   remove-env-key — take such a key out of .env again.
+# Every action restarts the chosen sites so they read the new .env.
+# Demo sites only — they hold made-up data (CLAUDE.md rule 18).
+name: AI keys
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do"
+        type: choice
+        options: [master-key, set-env-key, remove-env-key]
+        default: master-key
+      key_name:
+        description: "For set / remove-env-key: secret / env variable name"
+        type: choice
+        options: [GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY]
+        default: GEMINI_API_KEY
+      sites:
+        description: "Sites (folders on the VPS)"
+        default: "demo demo2"
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the secret exists
+        if: ${{ inputs.action == 'set-env-key' }}
+        env:
+          AI_KEY: ${{ secrets[inputs.key_name] }}
+        run: |
+          [ -n "$AI_KEY" ] || { echo "Secret ${{ inputs.key_name }} is not set in this repository."; exit 1; }
+
+      - name: Update .env and restart
+        uses: appleboy/ssh-action@v1.0.0
+        env:
+          AI_KEY: ${{ inputs.action == 'set-env-key' && secrets[inputs.key_name] || '' }}
+          ACTION: ${{ inputs.action }}
+          KEY_NAME: ${{ inputs.key_name }}
+          SITES: ${{ inputs.sites }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 2746
+          envs: AI_KEY,ACTION,KEY_NAME,SITES
+          script: |
+            set -eu
+            IMAGE=ghcr.io/${{ secrets.GHCR_USERNAME }}/demo:latest
+            get() { grep -E "^$1=" "$2" 2>/dev/null | head -1 | cut -d= -f2- || true; }
+            MASTER=""
+            if [ "$ACTION" = "master-key" ]; then
+              for s in demo demo2; do [ -z "$MASTER" ] && MASTER=$(get AI_SECRETS_KEY ~/$s/.env); done
+              [ -n "$MASTER" ] || MASTER=$(openssl rand -base64 32)
+            fi
+            for site in $SITES; do
+              case "$site" in demo) port=3030; uploads=/var/www/uploads;; demo2) port=3031; uploads=/var/www/uploads-demo2;; *) echo "unknown site $site"; exit 1;; esac
+              envfile=~/$site/.env
+              [ -f "$envfile" ] || { echo "$site: $envfile not found"; exit 1; }
+              cp "$envfile" "$envfile.bak-ai"
+              case "$ACTION" in
+                master-key)
+                  if [ -n "$(get AI_SECRETS_KEY "$envfile")" ]; then echo "$site: AI_SECRETS_KEY already set — kept"
+                  else printf 'AI_SECRETS_KEY=%s\n' "$MASTER" >> "$envfile"; echo "$site: AI_SECRETS_KEY created"; fi ;;
+                set-env-key)
+                  grep -v "^${KEY_NAME}=" "$envfile.bak-ai" > "$envfile" || true
+                  printf '%s=%s\n' "$KEY_NAME" "$AI_KEY" >> "$envfile"; echo "$site: $KEY_NAME set" ;;
+                remove-env-key)
+                  grep -v "^${KEY_NAME}=" "$envfile.bak-ai" > "$envfile" || true; echo "$site: $KEY_NAME removed" ;;
+              esac
+              chmod 600 "$envfile" "$envfile.bak-ai"
+              docker stop "$site" || true
+              docker rm "$site" || true
+              docker run -d --env-file "$envfile" -p 127.0.0.1:$port:3030 -v "$uploads":/app/public/uploads --name "$site" --restart unless-stopped "$IMAGE" > /dev/null
+              echo "$site: restarted"
+            done
