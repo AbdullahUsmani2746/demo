@@ -76,6 +76,11 @@ export const employeeSchema = z.object({
   costCenterId: requiredId("Cost center is required"),
   // Salary category: Direct / Indirect (optional)
   salaryCategory: z.enum(["DIRECT", "INDIRECT"]).optional().nullable(),
+  // One person's exception to their type's HR coverage (lib/hr/coverage.js): null = as the type
+  hr_payroll: z.boolean().optional().nullable(),
+  hr_attendance: z.boolean().optional().nullable(),
+  hr_leave: z.boolean().optional().nullable(),
+  hr_loans: z.boolean().optional().nullable(),
 
   allowanceIds: z.array(z.coerce.number().int()).optional().default([]),
   deductionIds: z.array(z.coerce.number().int()).optional().default([]),

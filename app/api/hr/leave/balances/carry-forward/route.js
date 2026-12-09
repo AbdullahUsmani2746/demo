@@ -10,6 +10,7 @@ import { employeeScopeWhere, HR_PERMS } from "@/lib/hr/access";
 import { hrRoute, jsonBody } from "@/lib/hr/route";
 import { balancesFor, LeaveError, leaveYearStart } from "@/lib/hr/leave/balance";
 import { leaveYearLabel } from "@/lib/hr/leave/policy";
+import { coveredWhere } from "@/lib/hr/coverage";
 
 export const maxDuration = 120;
 
@@ -20,7 +21,7 @@ export const POST = hrRoute([HR_PERMS.leaveManage], async (req, { session }) => 
   const types = await prisma.hrLeaveType.findMany({ where: { max_carry_forward: { gt: 0 } } });
   if (!types.length) throw new LeaveError("No leave type carries days forward — set “carry forward” on a type first.");
 
-  const employees = await prisma.employee.findMany({ where: { AND: [await employeeScopeWhere(session), { status: "ACTIVE" }] }, select: { id: true } });
+  const employees = await prisma.employee.findMany({ where: { AND: [await employeeScopeWhere(session), { status: "ACTIVE" }, await coveredWhere("leave")] }, select: { id: true } });
   const { rows } = await balancesFor({ employeeIds: employees.map((e) => e.id), year, startMonth: sm, typeIds: types.map((t) => t.id) });
   const typeById = new Map(types.map((t) => [t.id, t]));
 

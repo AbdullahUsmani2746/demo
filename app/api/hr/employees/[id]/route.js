@@ -15,6 +15,7 @@ import { STRUCTURE_INCLUDE, totalsOf } from "@/lib/hr/salary/service";
 import { outstandingOf, recoveredTotal } from "@/lib/hr/loans/schedule";
 import { monthLabel } from "@/lib/hr/payroll/post";
 import { dayKeyOfDb, eachDay, hmOf, monthRange, todayKey } from "@/lib/hr/time";
+import { COVERAGE_SELECT, coverageOf, coverageOn } from "@/lib/hr/coverage";
 
 export const GET = hrRoute(HR_TEAM_PERMS, async (req, { session, params }) => {
   const id = intParam((await params).id, "employee");
@@ -35,6 +36,7 @@ export const GET = hrRoute(HR_TEAM_PERMS, async (req, { session, params }) => {
       costCenter: { select: { ccname: true } },
       manager: { select: { manager: true } },
       user: { select: { username: true, email: true, role: true, isActive: true } },
+      ...COVERAGE_SELECT,
     },
   });
   if (!emp) return NextResponse.json({ error: "Employee not found." }, { status: 404 });
@@ -62,6 +64,9 @@ export const GET = hrRoute(HR_TEAM_PERMS, async (req, { session, params }) => {
           }
         : null,
       login: emp.user ? { username: emp.user.username || emp.user.email, role: emp.user.role, active: emp.user.isActive } : null,
+      // What HR covers for this person, and whether from the type or their own exception
+      // (null while Settings → Features hr.employeeCoverage is off)
+      hr: coverageOf(emp, await coverageOn()),
     },
   };
 

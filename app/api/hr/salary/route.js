@@ -14,6 +14,7 @@ import { salaryTotals } from "@/lib/hr/salary/calc";
 import { createHrRequest } from "@/lib/hr/approvals";
 import { EMPLOYEE_SELECT, employeeLite } from "@/lib/hr/attendance/sheet";
 import { dbDay, isDayKey, todayKey } from "@/lib/hr/time";
+import { coveredWhere } from "@/lib/hr/coverage";
 
 const VIEW = [HR_PERMS.salaryView, HR_PERMS.salaryManage, HR_PERMS.salaryApprove];
 
@@ -21,7 +22,8 @@ export const GET = hrRoute(VIEW, async (req, { session }) => {
   const sp = new URL(req.url).searchParams;
   const on = isDayKey(sp.get("date")) ? sp.get("date") : todayKey();
   const employees = await prisma.employee.findMany({
-    where: { AND: [await employeeFilter(session, sp), { status: "ACTIVE" }] },
+    // Only people salary & payroll applies to (lib/hr/coverage.js)
+    where: { AND: [await employeeFilter(session, sp), { status: "ACTIVE" }, await coveredWhere("payroll")] },
     select: { ...EMPLOYEE_SELECT, advanceAcno: true, loanAcno: true, incomeTaxMode: true },
     orderBy: [{ departmentId: "asc" }, { firstName: "asc" }],
   });

@@ -1247,6 +1247,9 @@ const entityConfig = {
     allowDelete: false,
   },
 
+  // Each type says what HR covers for its people (lib/hr/coverage.js); one
+  // person may differ on Employee → Job → HR applies. Shown only while
+  // Settings → Features "hr.employeeCoverage" is on.
   employee_types: {
     title: "Employee Type",
     endpoint: "/api/setup/employee_types",
@@ -1259,6 +1262,46 @@ const entityConfig = {
         required: true,
         sortable: true,
         uppercase: true
+      },
+      {
+        name: "hr_payroll",
+        label: "Salary & payroll",
+        fieldType: "checkbox",
+        checkboxLabel: "Gets a salary: salary set-up, payroll runs, payslips, salary payment",
+        trueLabel: "Yes",
+        falseLabel: "No",
+        defaultValue: true,
+        feature: "hr.employeeCoverage", // Settings → Features
+      },
+      {
+        name: "hr_attendance",
+        label: "Attendance",
+        fieldType: "checkbox",
+        checkboxLabel: "Attendance is tracked: attendance sheet, shifts, machine punches, late / absent / overtime",
+        trueLabel: "Yes",
+        falseLabel: "No",
+        defaultValue: true,
+        feature: "hr.employeeCoverage", // Settings → Features
+      },
+      {
+        name: "hr_leave",
+        label: "Leave",
+        fieldType: "checkbox",
+        checkboxLabel: "Leave balances and leave requests (needs Attendance)",
+        trueLabel: "Yes",
+        falseLabel: "No",
+        defaultValue: true,
+        feature: "hr.employeeCoverage", // Settings → Features
+      },
+      {
+        name: "hr_loans",
+        label: "Advances & loans",
+        fieldType: "checkbox",
+        checkboxLabel: "May request salary advances and loans",
+        trueLabel: "Yes",
+        falseLabel: "No",
+        defaultValue: true,
+        feature: "hr.employeeCoverage", // Settings → Features
       },
     ],
   },
