@@ -25,6 +25,7 @@ export const data = {
         { title: "Roles", url: "/admin/roles" },
         { title: "Permissions", url: "/admin/permissions" },
         { title: "Notifications", url: "/admin/notifications" },
+        { title: "AI assistant", url: "/admin/ai" },
         { title: "POS shifts", url: "/admin/shift" },
       ],
     },

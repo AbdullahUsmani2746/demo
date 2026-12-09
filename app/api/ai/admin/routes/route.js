@@ -1,0 +1,11 @@
+// /api/ai/admin/routes — Admin → AI (routes): list, add, change (?id=), delete (?id=).
+// Right ai.manage, feature ai.assistant; validation and rules in lib/ai/admin.js.
+import { crudHandlers } from "@/lib/ai/admin";
+
+export const dynamic = "force-dynamic";
+
+const h = crudHandlers("routes");
+export const GET = h.GET;
+export const POST = h.POST;
+export const PUT = h.PUT;
+export const DELETE = h.DELETE;

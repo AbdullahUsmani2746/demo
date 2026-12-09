@@ -24,6 +24,7 @@ import { getMaterialLines, materialLinesSummary } from "@/lib/reports/materialLi
 import { getRateBuildupReport, rateBuildupSummary } from "@/lib/reports/rateBuildup";
 import { isEmptyPackingLine, PACKING_MODE_LABEL, packingModeOf } from "@/lib/packing/returnable";
 import { getProductionSummaryReport, productionSummarySummary } from "@/lib/reports/productionSummary";
+import { getAiUsageReport, aiUsageSummary } from "@/lib/reports/aiUsage";
 import { packingOnSales, PACKING_IN_COGS_FEATURE } from "@/lib/costing/packingOnSales";
 import { getFundsFlowReport } from "@/lib/reports/fundsFlow";
 import { getFundsPositionReport } from "@/lib/reports/fundsPosition";
@@ -165,7 +166,7 @@ export async function POST(request, { params }) {
   // needs the Journal Voucher right (it creates a tran_code 3 voucher).
   let session;
   try {
-    ({ session } = await authorize(`report.${reportType}.view`));
+    ({ session } = await authorize(config.permission || `report.${reportType}.view`));
     if (!preview) await requirePermission(session, "journal.create");
   } catch (error) {
     const res = authErrorResponse(error);
@@ -751,7 +752,8 @@ export async function GET(request, { params }) {
   // session has to outlive this block.
   let session = null;
   try {
-    ({ session } = await authorize(`report.${reportType}.view`));
+    // A report may name its own right (config.permission, e.g. AI Usage → ai.usage.view).
+    ({ session } = await authorize(config.permission || `report.${reportType}.view`));
     await applyReportScope({ session, reportType, config, filters });
   } catch (error) {
     const res = authErrorResponse(error);
@@ -1185,6 +1187,16 @@ export async function GET(request, { params }) {
       case "importedMaterialDeals":
         data = await getImportedMaterialDealsReport(filters);
         summary = calculateImportedMaterialDealsSummary(data);
+        break;
+
+      // AI assistant answers: tokens, cost, grounding, feedback (lib/reports/aiUsage.js)
+      case "aiUsage":
+        // Settings → Features "ai.assistant" (every layer, rule 16)
+        if (!(await feature("ai.assistant"))) {
+          return NextResponse.json({ error: "The AI assistant is switched off (Settings → Features)." }, { status: 403 });
+        }
+        data = await getAiUsageReport(filters);
+        summary = aiUsageSummary(data);
         break;
 
       // Issued vs produced per item, process orders only (lib/reports/productionSummary.js)

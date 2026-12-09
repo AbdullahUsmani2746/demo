@@ -189,6 +189,10 @@ const SPECIAL = [
   ["rmcRates.manage", "Stock & Costing", "Set the RMC input rates used by the RMC report's Input Based view"],
   // Ported from Accounting (prisma/sql/2026-11-21_accounting_features.sql)
   ["plannedQty.manage", "Stock & Costing", "Type the planned quantities per item per month / quarter (Production → Planned Quantities)"],
+  // AI assistant (feature ai.assistant, prisma/sql/2026-12-09_ai_assistant.sql)
+  ["ai.chat", "Administration", "Use the AI assistant (answers only from reports and records the person may open)"],
+  ["ai.manage", "Administration", "Set up the AI assistant: providers, models, routing, budgets, settings (Admin → AI)"],
+  ["ai.usage.view", "Administration", "View the AI Usage report (questions, tokens and cost per user / model / route)"],
 ];
 
 const titleise = (s) =>
@@ -246,6 +250,9 @@ async function loadConfigKeys() {
   // own routes (differApi) and carry no tran_code of their own.
   const docTypes = Object.keys(VOUCHER_CONFIG).filter((k) => VOUCHER_CONFIG[k]);
   const reportTypes = Object.keys(REPORT_CONFIG);
+  const reportPermission = Object.fromEntries(
+    reportTypes.filter((t) => REPORT_CONFIG[t]?.permission).map((t) => [t, REPORT_CONFIG[t].permission]),
+  );
 
   // Setup entities share one CRUD route, so they are enumerated from the map
   // that route dispatches on rather than listed by hand.
@@ -258,7 +265,7 @@ async function loadConfigKeys() {
     ),
   ];
 
-  return { docTypes, reportTypes, setupEntities };
+  return { docTypes, reportTypes, reportPermission, setupEntities };
 }
 
 function reportCategory(reportType) {
@@ -279,7 +286,7 @@ function reportCategory(reportType) {
 }
 
 async function main() {
-  const { docTypes, reportTypes, setupEntities } = await loadConfigKeys();
+  const { docTypes, reportTypes, reportPermission: REPORT_PERMISSION, setupEntities } = await loadConfigKeys();
   const wanted = new Map();
   const add = (code, module, label, sort) => wanted.set(code, { code, module, label, sort });
 
@@ -293,6 +300,8 @@ async function main() {
   });
 
   reportTypes.forEach((type, i) => {
+    // A report with its own right (config.permission) needs no report.<type>.view.
+    if (REPORT_PERMISSION[type]) return;
     add(`report.${type}.view`, REPORT_MODULE[reportCategory(type)], `View ${titleise(type)} report`, 5000 + i);
   });
 
