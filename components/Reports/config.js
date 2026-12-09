@@ -7848,7 +7848,8 @@ export const REPORT_CONFIG = {
       { field: "acname", headerName: "Account", width: 30 },
       { field: "against", headerName: "Against account", width: 35 },
       { field: "tran_type", headerName: "Type", width: 25 },
-      { field: "narration", headerName: "Narration", width: 45 },
+      // An "Auto Entry" / empty line shows its voucher's narration (fillParentNarrations)
+      { field: "narration", headerName: "Narration", width: 45, className: "whitespace-pre-line" },
       // Invoice / return items
       { field: "item_code", headerName: "Code", width: 20 },
       { field: "item_name", headerName: "Item", width: 30 },
