@@ -1,7 +1,9 @@
 "use client";
 // Quality Assurance → Production QC. Every finished-goods process order waiting
 // for QC, and every QC record by status (Pending / On hold / Re-test / Passed /
-// Failed). A row opens the QC sheet of its process order. Data:
+// Failed). Tabs count the whole list (same search and period); search and the
+// period are applied by the server. A row opens the QC sheet of its process
+// order (Test / View). Tables from md, cards below. Data:
 // /api/forms/qualitycontrol (lib/quality/productionQc.js does the writing).
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -9,7 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ClipboardCheck, FlaskConical, Printer, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { CalendarRange, ChevronLeft, ChevronRight, ClipboardCheck, FlaskConical, Printer, RefreshCw, Search, ShieldAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, CODE_CHIP, EmptyState, HR_MAIN, HR_PAGE, ListSkeleton, PageHeader, Panel, TH, TH_ROW } from "@/components/HR/shared";
@@ -47,6 +49,7 @@ function ProductionQcList() {
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [period, setPeriod] = useState({ from: sp.get("from") || "", to: sp.get("to") || "" });
   const searchRef = useRef(null);
 
   useEffect(() => {
@@ -69,9 +72,16 @@ function ProductionQcList() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE), ...(tab !== "ALL" ? { status: tab } : {}), ...(q ? { search: q } : {}) });
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(PAGE_SIZE),
+    ...(tab !== "ALL" ? { status: tab } : {}),
+    ...(q ? { search: q } : {}),
+    ...(period.from ? { from: period.from } : {}),
+    ...(period.to ? { to: period.to } : {}),
+  });
   const { data, isLoading, isFetching, refetch, error } = useQuery({
-    queryKey: ["production-qc", tab, q, page],
+    queryKey: ["production-qc", tab, q, page, period.from, period.to],
     queryFn: () => api(`/api/forms/qualitycontrol?${params}`),
     placeholderData: keepPreviousData,
   });
@@ -79,10 +89,20 @@ function ProductionQcList() {
   const totalPages = data?.totalPages || 1;
   const counts = data?.counts || {};
 
+  const syncUrl = (k, p) => {
+    const u = new URLSearchParams({ status: k, ...(p.from ? { from: p.from } : {}), ...(p.to ? { to: p.to } : {}) });
+    router.replace(`?${u}`, { scroll: false });
+  };
   const changeTab = (k) => {
     setTab(k);
     setPage(1);
-    router.replace(`?status=${k}`, { scroll: false });
+    syncUrl(k, period);
+  };
+  const changePeriod = (patch) => {
+    const next = { ...period, ...patch };
+    setPeriod(next);
+    setPage(1);
+    syncUrl(tab, next);
   };
 
   const print = async (row) => {
@@ -122,9 +142,21 @@ function ProductionQcList() {
           </div>
         )}
 
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <CountTabs tabs={TABS} value={tab} onChange={changeTab} counts={counts} />
-          <div className="relative w-full lg:w-80">
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center xl:w-auto">
+          <div className="flex min-w-0 items-center gap-1.5" role="group" aria-label="Period">
+            <CalendarRange className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <Input type="date" value={period.from} max={period.to || undefined} onChange={(e) => changePeriod({ from: e.target.value })} className="h-9 min-w-0 flex-1 sm:w-[150px]" aria-label="From" title="Mfg date (or plan date) from" />
+            <span className="text-xs text-muted-foreground">to</span>
+            <Input type="date" value={period.to} min={period.from || undefined} onChange={(e) => changePeriod({ to: e.target.value })} className="h-9 min-w-0 flex-1 sm:w-[150px]" aria-label="To" title="Mfg date (or plan date) to" />
+            {(period.from || period.to) && (
+              <Button variant="ghost" size="sm" className="h-9 w-9 shrink-0 p-0" onClick={() => changePeriod({ from: "", to: "" })} aria-label="Clear period" title="Clear period">
+                <X className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+          <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               ref={searchRef}
@@ -134,6 +166,7 @@ function ProductionQcList() {
               className="h-9 pl-9"
               aria-label="Search"
             />
+          </div>
           </div>
         </div>
 
@@ -150,7 +183,7 @@ function ProductionQcList() {
             <EmptyState
               icon={FlaskConical}
               title={tab === "AWAITING" ? "No process order is waiting for QC" : "No QC records here"}
-              hint={q ? "Nothing matches the search." : tab === "AWAITING" ? "Finished-goods process orders appear here until their QC is started." : undefined}
+              hint={q || period.from || period.to ? "Nothing matches the search or period." : tab === "AWAITING" ? "Finished-goods process orders appear here until their QC is started." : undefined}
             />
           ) : (
             <>
@@ -199,7 +232,12 @@ function ProductionQcList() {
                         <td className="px-3 py-2.5">
                           <QcStatusChip status={r.status} />
                           {r.reason && <p className="mt-1 max-w-[220px] truncate text-[11px] text-muted-foreground" title={r.reason}>{r.reason}</p>}
-                          {!r.reason && r.attempt_no > 1 && <p className="mt-1 text-[11px] text-muted-foreground">Attempt {r.attempt_no}</p>}
+                          {r.status && (r.attempt_no > 1 || r.attempt_limit) && (
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              Attempt {r.attempt_no}
+                              {r.attempt_limit ? ` of ${r.attempt_limit}` : ""}
+                            </p>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex justify-end gap-1.5">
@@ -240,7 +278,13 @@ function ProductionQcList() {
                       <span className="text-muted-foreground">{tab === "AWAITING" ? "Plan date" : "Mfg date"}</span>
                       <span className="text-right">{fmtDay(tab === "AWAITING" ? r.plan_date : r.mfg_date) || "—"}</span>
                     </div>
-                    {r.reason && <p className="mt-1.5 truncate text-xs text-muted-foreground">{r.reason}</p>}
+                    {r.status && (r.attempt_no > 1 || r.attempt_limit) && (
+                      <p className="mt-1.5 text-xs text-muted-foreground">
+                        Attempt {r.attempt_no}
+                        {r.attempt_limit ? ` of ${r.attempt_limit}` : ""}
+                      </p>
+                    )}
+                    {r.reason && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{r.reason}</p>}
                   </Link>
                 ))}
               </div>
