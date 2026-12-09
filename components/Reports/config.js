@@ -11,6 +11,19 @@ import {
 import { engineColumns, HR_REPORTS, hrEngineKey } from "@/lib/hr/reports/catalog";
 import { fiscalYearStart } from "@/lib/hr/payroll/compute";
 import { voucherHref } from "@/lib/vouchers/voucherLink";
+import { PACKING_MODE_LABEL, packingModeOf } from "@/lib/packing/returnable";
+
+// Record Details of GRN / GRN Return / Dispatch / Dispatch Return: one line's
+// packing (lib/packing/returnable.js). An empty packing line — the item itself
+// is the drum; the report API marks it `empty_packing` (packing categories from
+// Settings → Production setup) — shows its own item and its Qty as the packs.
+const emptyDrumLine = (l) => l?.empty_packing === true;
+const packingOfLine = (l) => {
+  const p = l?.packingDetails ?? (emptyDrumLine(l) ? l?.itemDetails : null);
+  return p ? [p.code, p.item].filter(Boolean).join(" - ") : "";
+};
+const packsOfLine = (l) => (emptyDrumLine(l) ? Number(l?.qty) || 0 : l?.no_of_pack ?? null);
+const packingTypeOfLine = (l) => PACKING_MODE_LABEL[packingModeOf(l)] ?? "None";
 
 // report-config-helpers.js
 
@@ -688,6 +701,9 @@ const QC_SHEET_DRILL = [
 
 export const REPORT_CONFIG = {
   purchase: {
+    // PDF (current view): every column on one page width — font shrinks,
+    // long text wraps; never split into column parts (wideExport.js).
+    pdfFitWidth: true,
     title: "Purchase Report",
     description: "Detailed report of all purchase transactions",
     apiEndpoint: "/api/reports/purchase",
@@ -2372,6 +2388,9 @@ export const REPORT_CONFIG = {
             field: "qty", headerName: "Qty", width: 20, type: "number",
             valueGetter: (params) => params.row.transactions?.reduce((acc, transaction) => acc + transaction.qty, 0) || "", showTotal: true,
           },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
 
         ];
@@ -2424,6 +2443,9 @@ export const REPORT_CONFIG = {
             field: "qty", headerName: "Qty", width: 20, type: "number",
             valueGetter: (params) => params.row.transactions?.reduce((acc, transaction) => acc + transaction.qty, 0) || "", showTotal: true,
           },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
 
         ];
@@ -2485,6 +2507,9 @@ export const REPORT_CONFIG = {
           field: "qty", headerName: "Qty", width: 20, type: "number",
           valueGetter: (params) => params.row.transactions?.reduce((acc, transaction) => acc + transaction.qty, 0) || "", showTotal: true,
         },
+        { field: "packing_material", headerName: "Packing Material", width: 60 },
+        { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+        { field: "packing_returnable", headerName: "Packing Type", width: 18 },
         { field: "rmk", headerName: "Narration", width: 80 },
 
       ];
@@ -2502,11 +2527,12 @@ export const REPORT_CONFIG = {
           { id: "doc", label: "Document", fields: ["rmk3", "po_no", "rmk"] },
           { id: "vendor", label: "Vendor", fields: ["acno", party] },
           { id: "item", label: "Item", fields: ["code", "item", "rmk5"] },
+          { id: "packing", label: "Packing", fields: ["packing_material", "total_packs", "packing_returnable"] },
         ],
         card: {
           title: party,
           subtitle: (r) => [r.grn_no && `GRN ${r.grn_no}`, r.item].filter(Boolean).join(" · "),
-          figures: ["qty"],
+          figures: ["qty", "total_packs"],
         },
       };
     }),
@@ -2528,6 +2554,9 @@ export const REPORT_CONFIG = {
         width: 90,
         valueGetter: (params) => params.row.itemDetails?.item || "",
       },
+      { field: "packing_material", headerName: "Packing Material", width: 60, valueGetter: (params) => packingOfLine(params.row) },
+      { field: "no_of_pack", headerName: "No of Packs", width: 20, type: "number", showTotal: true, valueGetter: (params) => packsOfLine(params.row) },
+      { field: "packing_mode", headerName: "Packing Type", width: 18, valueGetter: (params) => packingTypeOfLine(params.row) },
       { field: "qty", headerName: "Qty", width: 20 },
     ],
     summaryFields: [
@@ -2678,6 +2707,9 @@ export const REPORT_CONFIG = {
           //   valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.code || "",
           // },
 
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
           {
             field: "qty", headerName: "Qty", width: 20, type: "number",
@@ -2728,6 +2760,9 @@ export const REPORT_CONFIG = {
             valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.item || "",
           },
 
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
           {
             field: "qty", showTotal: true, headerName: "Qty", width: 20, type: "number",
@@ -2787,6 +2822,9 @@ export const REPORT_CONFIG = {
         //   valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.item || "",
         // },
 
+        { field: "packing_material", headerName: "Packing Material", width: 60 },
+        { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+        { field: "packing_returnable", headerName: "Packing Type", width: 18 },
         { field: "rmk", headerName: "Narration", width: 80 },
         {
           field: "qty", headerName: "Qty", width: 20, type: "number",
@@ -2854,11 +2892,12 @@ export const REPORT_CONFIG = {
           { id: "doc", label: "Document", fields: ["rmk3", "po_no", "rmk"] },
           { id: "vendor", label: "Vendor", fields: ["acno", party] },
           { id: "item", label: "Item", fields: ["code", "item", "rmk5"] },
+          { id: "packing", label: "Packing", fields: ["packing_material", "total_packs", "packing_returnable"] },
         ],
         card: {
           title: party,
           subtitle: (r) => [r.grn_no && `GRN ${r.grn_no}`, r.item].filter(Boolean).join(" · "),
-          figures: ["qty"],
+          figures: ["qty", "total_packs"],
         },
       };
     }),
@@ -2880,6 +2919,9 @@ export const REPORT_CONFIG = {
         width: 90,
         valueGetter: (params) => params.row.itemDetails?.code || "",
       },
+      { field: "packing_material", headerName: "Packing Material", width: 60, valueGetter: (params) => packingOfLine(params.row) },
+      { field: "no_of_pack", headerName: "No of Packs", width: 20, type: "number", showTotal: true, valueGetter: (params) => packsOfLine(params.row) },
+      { field: "packing_mode", headerName: "Packing Type", width: 18, valueGetter: (params) => packingTypeOfLine(params.row) },
       { field: "qty", headerName: "Qty", width: 20 },
     ],
     summaryFields: [
@@ -3355,6 +3397,9 @@ export const REPORT_CONFIG = {
             field: "qty_ltr", headerName: "Qty (LTR)", width: 20, showTotal: true,
             valueGetter: (params) => { const ls = (params.row.transactions || []).filter((l) => String(l?.unit || "").toUpperCase() === "LTR"); return ls.length ? ls.reduce((a, l) => a + (Number(l.qty_ltr) || 0), 0) : ""; },
           },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
 
         ];
@@ -3410,6 +3455,9 @@ export const REPORT_CONFIG = {
             field: "qty_ltr", headerName: "Qty (LTR)", width: 20,  showTotal: true ,
             valueGetter: (params) => { const ls = (params.row.transactions || []).filter((l) => String(l?.unit || "").toUpperCase() === "LTR"); return ls.length ? ls.reduce((a, l) => a + (Number(l.qty_ltr) || 0), 0) : "";  },
           },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
         ];
       }
@@ -3466,6 +3514,9 @@ export const REPORT_CONFIG = {
           field: "qty_ltr", headerName: "Qty (LTR)", width: 20, showTotal: true ,
           valueGetter: (params) => { const ls = (params.row.transactions || []).filter((l) => String(l?.unit || "").toUpperCase() === "LTR"); return ls.length ? ls.reduce((a, l) => a + (Number(l.qty_ltr) || 0), 0) : ""; },
         },
+        { field: "packing_material", headerName: "Packing Material", width: 60 },
+        { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+        { field: "packing_returnable", headerName: "Packing Type", width: 18 },
         { field: "rmk", headerName: "Narration", width: 80 },
       ]
     },
@@ -3516,10 +3567,11 @@ export const REPORT_CONFIG = {
         { id: "doc", label: "Document", fields: ["so_no", "po_no", "tran_id"] },
         { id: "cust", label: "Customer", fields: ["ac_no", "region", "vendor_name"] },
         { id: "item", label: "Item", fields: ["code", "item", "rmk5", "ink_series"] },
+        { id: "packing", label: "Packing", fields: ["packing_material", "total_packs", "packing_returnable"] },
         { id: "qty", label: "Quantity", fields: ["qty", "qty_ltr"] },
       ],
       views: [
-        { id: "standard", label: "Standard", fields: ["so_no", "po_no", "ac_no", "vendor_name", "code", "item", "rmk5", "ink_series", "qty", "qty_ltr"] },
+        { id: "standard", label: "Standard", fields: ["so_no", "po_no", "ac_no", "vendor_name", "code", "item", "rmk5", "ink_series", "packing_material", "total_packs", "packing_returnable", "qty", "qty_ltr"] },
         { id: "all", label: "Everything" },
       ],
       defaultView: "standard",
@@ -3553,6 +3605,9 @@ export const REPORT_CONFIG = {
       },
       { field: "code", headerName: "Code", width: 20, type: "number", valueGetter: (params) => params.row.itemDetails?.code || "", },
       { field: "batch_no", headerName: "Batch#", width: 20, type: "number" },
+      { field: "packing_material", headerName: "Packing Material", width: 60, valueGetter: (params) => packingOfLine(params.row) },
+      { field: "no_of_pack", headerName: "No of Packs", width: 20, type: "number", showTotal: true, valueGetter: (params) => packsOfLine(params.row) },
+      { field: "packing_mode", headerName: "Packing Type", width: 18, valueGetter: (params) => packingTypeOfLine(params.row) },
       { field: "qty", headerName: "Qty (KG)", width: 20, type: "number" },
       { field: "qty_ltr", headerName: "Qty (LTR)", width: 20, valueGetter: (params) => (String(params.row.unit || "").toUpperCase() === "LTR" ? params.row.qty_ltr ?? "" : "") },
     ],
@@ -3678,6 +3733,9 @@ export const REPORT_CONFIG = {
           //   width: 50,
           //   valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.code || "",
           // },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
           {
             field: "qty", headerName: "Qty", width: 20, type: "number",
@@ -3724,6 +3782,9 @@ export const REPORT_CONFIG = {
           //   width: 50,
           //   valueGetter: (params) => params.row.transactions?.[0]?.itcd || "",
           // },
+          { field: "packing_material", headerName: "Packing Material", width: 60 },
+          { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+          { field: "packing_returnable", headerName: "Packing Type", width: 18 },
           { field: "rmk", headerName: "Narration", width: 80 },
           {
             field: "qty", showTotal: true, headerName: "Qty", width: 20, type: "number",
@@ -3762,6 +3823,9 @@ export const REPORT_CONFIG = {
         //   width: 50,
         //   valueGetter: (params) => params.row.transactions?.[0]?.itemDetails?.code || "",
         // },
+        { field: "packing_material", headerName: "Packing Material", width: 60 },
+        { field: "total_packs", headerName: "No of Packs", width: 20, type: "number", showTotal: true },
+        { field: "packing_returnable", headerName: "Packing Type", width: 18 },
         { field: "rmk", headerName: "Narration", width: 80 },
         {
           field: "qty", showTotal: true, headerName: "Qty", width: 20, type: "number",
@@ -3816,17 +3880,18 @@ export const REPORT_CONFIG = {
         { id: "doc", label: "Document", fields: ["so_no", "po_no", "tran_id"] },
         { id: "cust", label: "Customer", fields: ["ac_no", "region", "vendor_name"] },
         { id: "item", label: "Item", fields: ["code", "item", "rmk5", "ink_series"] },
+        { id: "packing", label: "Packing", fields: ["packing_material", "total_packs", "packing_returnable"] },
         { id: "qty", label: "Quantity", fields: ["qty"] },
       ],
       views: [
-        { id: "standard", label: "Standard", fields: ["so_no", "po_no", "ac_no", "vendor_name", "code", "item", "rmk5", "ink_series", "qty"] },
+        { id: "standard", label: "Standard", fields: ["so_no", "po_no", "ac_no", "vendor_name", "code", "item", "rmk5", "ink_series", "packing_material", "total_packs", "packing_returnable", "qty"] },
         { id: "all", label: "Everything" },
       ],
       defaultView: "standard",
       card: {
         title: "vendor_name",
         subtitle: (r) => [r.dispatch_no && `DC ${r.dispatch_no}`, r.so_no && `SO ${r.so_no}`, r.item].filter(Boolean).join(" · "),
-        figures: ["qty"],
+        figures: ["qty", "total_packs"],
       },
     })),
     detailColumns: [
@@ -3845,6 +3910,9 @@ export const REPORT_CONFIG = {
       },
       { field: "code", headerName: "Code", width: 20, type: "number", valueGetter: (params) => params.row.itemDetails?.code || "", },
       { field: "batch_no", headerName: "Batch#", width: 20, type: "number" },
+      { field: "packing_material", headerName: "Packing Material", width: 60, valueGetter: (params) => packingOfLine(params.row) },
+      { field: "no_of_pack", headerName: "No of Packs", width: 20, type: "number", showTotal: true, valueGetter: (params) => packsOfLine(params.row) },
+      { field: "packing_mode", headerName: "Packing Type", width: 18, valueGetter: (params) => packingTypeOfLine(params.row) },
       { field: "qty", headerName: "Qty", width: 20, type: "number", showTotal: true },
     ],
     summaryFields: [
@@ -4047,6 +4115,9 @@ export const REPORT_CONFIG = {
   },
 
   sale: {
+    // PDF (current view): every column on one page width — font shrinks,
+    // long text wraps; never split into column parts (wideExport.js).
+    pdfFitWidth: true,
     title: "Sales Report",
     description: "Detailed report of all sales transactions",
     apiEndpoint: "/api/reports/sale",
@@ -5627,373 +5698,187 @@ export const REPORT_CONFIG = {
   },
   materialProduction: {
     title: "Material Production Report",
-    description: "Production details with actual yield quantities",
+    description: "Everything produced, line by line — process orders, produce on dispatch, M2M and imported productions, with the process order, product, batch and godown",
     apiEndpoint: "/api/reports/materialProduction",
     showSummary: true,
-
+    // One row per voucher line, one SQL statement (lib/reports/materialLines.js).
+    // Quantity only — the vouchers carry no value (costing: Rate Build-up, COGM).
     filters: [
+      { name: "dateFrom", label: "From Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
+      { name: "dateTo", label: "To Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0) },
       {
-        name: "dateFrom",
-        label: "From Date",
-        type: "date",
-        default: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-        required: true,
-      },
-      {
-        name: "dateTo",
-        label: "To Date",
-        type: "date",
-        default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0),
-        required: true,
-      },
-      {
-        name: "processOrder",
-        label: "Process Order No",
-        type: "select",
-        options: "processOrders",
-        apiEndpoint: "/api/voucher/productionPlan",
-        valueKey: "id",
-        nameKey: "id",
+        name: "source", label: "Entry", type: "select",
+        options: [
+          { value: "", label: "All entries" },
+          { value: "MANUAL", label: "Manual entry" },
+          { value: "PROCESS_ORDER", label: "Process order" },
+          { value: "DISPATCH", label: "Produce on dispatch" },
+          { value: "M2M", label: "M2M" },
+          { value: "IMPORTED", label: "Imported" },
+        ],
+        default: { value: "", label: "All entries" },
         clearable: true,
       },
       {
-        name: "salesOrder",
-        label: "Sales Order No",
-        type: "select",
-        options: "orders",
-        apiEndpoint: "/api/orders/saleOrder",
-        valueKey: "order_no",
-        nameKey: "order_no",
-        clearable: true,
+        name: "processOrder", label: "Process Order No", type: "select", options: "processOrders",
+        apiEndpoint: "/api/voucher/productionPlan", valueKey: "id", nameKey: "id", clearable: true,
       },
       {
-        name: "batchNo",
-        label: "Batch No",
-        type: "select",
-        options: "batches",
-        apiEndpoint: "/api/forms/qualitycontrol?batches=1",
-        valueKey: "batch_no",
-        nameKey: "batch_no",
-        clearable: true,
+        name: "salesOrder", label: "Sales Order No", type: "select", options: "orders",
+        apiEndpoint: "/api/orders/saleOrder", valueKey: "order_no", nameKey: "order_no", clearable: true,
       },
       {
-        name: "item",
-        label: "Production Material",
-        type: "select",
-        options: "products",
-        apiEndpoint: "/api/setup/items",
-        valueKey: "itcd",
-        nameKeys: ["itcd", "item", "code"],
-        separator: " - ",
-        clearable: true,
+        name: "batchNo", label: "Batch No", type: "select", options: "batches",
+        apiEndpoint: "/api/forms/qualitycontrol?batches=1", valueKey: "batch_no", nameKey: "batch_no", clearable: true,
+      },
+      {
+        name: "item", label: "Produced Item", type: "select", options: "products",
+        apiEndpoint: "/api/setup/items", valueKey: "itcd", nameKeys: ["itcd", "item", "code"], separator: " - ", clearable: true,
+      },
+      {
+        name: "category", label: "Category", type: "select", options: "itemCategories",
+        default: { value: "", label: "All Categories" }, apiEndpoint: "/api/setup/item_categories", nameKey: "ic_name", clearable: true,
+      },
+      {
+        name: "godown", label: "Godown", type: "select", options: "godowns", nameKey: "godown",
+        default: { value: "", label: "All Godowns" }, apiEndpoint: "/api/setup/godowns?includeInactive=true", clearable: true,
       },
     ],
-
-    // Main columns
     columns: [
-      {
-        field: "dated",
-        headerName: "Date",
-        width: 30,
-        type: "date",
-        valueGetter: (params) => {
-          if (!params.row.dated) return "";
-          return new Date(params.row.dated).toLocaleDateString("en-PK", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-          });
-        },
-      },
-      {
-        field: "vr_no",
-        headerName: "VR No",
-        width: 20,
-      },
-      {
-        field: "process_order_no",
-        headerName: "Process Order No",
-        width: 30,
-      },
-      {
-        field: "sales_order_no",
-        headerName: "Sales Order No",
-        width: 30,
-      },
-      {
-        field: "batch_no",
-        headerName: "Batch No",
-        width: 20,
-      },
-      {
-        field: "production_item_code",
-        headerName: "Material Code",
-        width: 25,
-        valueGetter: (params) => params.row.production_item?.itcd || "",
-      },
-      {
-        field: "production_item_name",
-        headerName: "Material Name",
-        width: 60,
-        valueGetter: (params) => params.row.production_item?.item || "",
-      },
-      {
-        field: "actual_yield_qty",
-        headerName: "Actual Yield Qty",
-        width: 30,
-        type: "number",
-        valueGetter: (params) => {
-          const qty =
-            params.row.transactions?.reduce(
-              (sum, t) => sum + (t.qty || 0),
-              0
-            ) || 0;
-          return qty.toLocaleString();
-        },
-      },
+      { field: "dated", headerName: "Date", width: 16, type: "date" },
+      { field: "tran_id", headerName: "Voucher #", width: 11, type: "text" },
+      { field: "vr_no", headerName: "VR No", width: 10, type: "text" },
+      { field: "import_no", headerName: "Imported No", width: 12, type: "text" },
+      { field: "source_label", headerName: "Entry", width: 18 },
+      { field: "dispatch_no", headerName: "Dispatch No", width: 12, type: "text" },
+      { field: "godown_name", headerName: "Godown", width: 18 },
+      { field: "item_code", headerName: "Code", width: 10, type: "text" },
+      { field: "item_name", headerName: "Item Produced", width: 36 },
+      { field: "category", headerName: "Category", width: 22 },
+      { field: "qty", headerName: "Qty", width: 14, type: "number", showTotal: true },
+      { field: "unit", headerName: "Unit", width: 8 },
+      { field: "batch_no", headerName: "Batch No", width: 14 },
+      { field: "process_order_no", headerName: "Process Order", width: 13, type: "text" },
+      { field: "po_item_name", headerName: "Process Order Product", width: 32 },
+      { field: "process_order_status", headerName: "PO Status", width: 12 },
+      { field: "sales_order_no", headerName: "Sale Order", width: 11, type: "text" },
+      { field: "narration", headerName: "Narration", width: 30 },
+      { field: "line_narration", headerName: "Line Note", width: 26 },
     ],
-
-    // Detail columns (for expanded view)
-    detailColumns: [
-      {
-        field: "item_code",
-        headerName: "Material Code",
-        width: 25,
-        valueGetter: (params) =>
-          params.row.itemDetails?.itcd || params.row.itcd || "",
-      },
-      {
-        field: "item_name",
-        headerName: "Material Name",
-        width: 80,
-        valueGetter: (params) => params.row.itemDetails?.item || "",
-      },
-      {
-        field: "qty",
-        headerName: "Quantity",
-        width: 25,
-        type: "number",
-      },
-      {
-        field: "rate",
-        headerName: "Rate",
-        width: 25,
-        type: "currency",
-      },
-      {
-        field: "amount",
-        headerName: "Amount",
-        width: 30,
-        type: "currency",
-      },
-      {
-        field: "godown",
-        headerName: "Godown",
-        width: 40,
-        valueGetter: (params) => params.row.godownDetails?.godown || "",
-      },
-    ],
-
-    summaryFields: [
-      {
-        field: "total_transactions",
-        label: "Total Transactions",
-        type: "number",
-      },
-      {
-        field: "total_yield_qty",
-        label: "Total Yield Quantity",
-        type: "number",
-      },
-      { field: "total_amount", label: "Total Amount", type: "currency" },
-    ],
-
-    exportOptions: {
-      pdf: true,
-      excel: true,
-      csv: false,
+    layout: {
+      pinned: ["dated", "tran_id"],
+      groups: [
+        { id: "doc", label: "Voucher", fields: ["vr_no", "import_no", "source_label", "dispatch_no", "godown_name"], foldTo: "source_label" },
+        { id: "item", label: "Item produced", fields: ["item_code", "item_name", "category", "qty", "unit", "batch_no"], foldTo: "qty" },
+        { id: "po", label: "Process order", fields: ["process_order_no", "po_item_name", "process_order_status", "sales_order_no"], foldTo: "process_order_no" },
+        { id: "notes", label: "Notes", fields: ["narration", "line_narration"], foldTo: "narration" },
+      ],
+      views: [
+        { id: "lines", label: "Lines", fields: ["source_label", "godown_name", "item_code", "item_name", "qty", "unit", "process_order_no", "po_item_name"] },
+        { id: "all", label: "Everything" },
+      ],
+      defaultView: "lines",
+      card: { title: "item_name", subtitle: "source_label", figures: ["qty", "dated", "process_order_no"] },
     },
+    summaryFields: [
+      { field: "total_transactions", label: "Vouchers", type: "number" },
+      { field: "total_lines", label: "Lines", type: "number" },
+      { field: "total_items", label: "Items", type: "number" },
+      { field: "total_qty", label: "Total Produced Qty", type: "number" },
+    ],
+    exportOptions: { pdf: true, excel: true, csv: false },
   },
 
   materialIssuance: {
     title: "Material Issuance Report",
-    description: "Material issuance details by process order",
+    description: "Every material issued, line by line — manual consumption (with what it was used for), process orders, produce on dispatch, packing and imported issues",
     apiEndpoint: "/api/reports/materialIssuance",
     showSummary: true,
-
+    // One row per voucher line, one SQL statement (lib/reports/materialLines.js).
+    // Quantity only — the vouchers carry no value (costing: Rate Build-up, COGM).
     filters: [
+      { name: "dateFrom", label: "From Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
+      { name: "dateTo", label: "To Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0) },
       {
-        name: "dateFrom",
-        label: "From Date",
-        type: "date",
-        default: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-        required: true,
-      },
-      {
-        name: "dateTo",
-        label: "To Date",
-        type: "date",
-        default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0),
-        required: true,
-      },
-      {
-        name: "processOrder",
-        label: "Process Order No",
-        type: "select",
-        options: "processOrders",
-        apiEndpoint: "/api/voucher/productionPlan",
-        valueKey: "id",
-        nameKey: "id",
+        name: "source", label: "Entry", type: "select",
+        options: [
+          { value: "", label: "All entries" },
+          { value: "MANUAL", label: "Manual entry" },
+          { value: "PROCESS_ORDER", label: "Process order" },
+          { value: "DISPATCH", label: "Produce on dispatch" },
+          { value: "PACKING", label: "Packing (dispatch)" },
+          { value: "M2M", label: "M2M" },
+          { value: "IMPORTED", label: "Imported" },
+        ],
+        default: { value: "", label: "All entries" },
         clearable: true,
       },
       {
-        name: "salesOrder",
-        label: "Sales Order No",
-        type: "select",
-        options: "orders",
-        apiEndpoint: "/api/orders/saleOrder",
-        valueKey: "order_no",
-        nameKey: "order_no",
-        clearable: true,
+        name: "processOrder", label: "Process Order No", type: "select", options: "processOrders",
+        apiEndpoint: "/api/voucher/productionPlan", valueKey: "id", nameKey: "id", clearable: true,
       },
       {
-        name: "item",
-        label: "Issued Material",
-        type: "select",
-        options: "products",
-        apiEndpoint: "/api/setup/items",
-        valueKey: "itcd",
-        nameKeys: ["itcd", "item", "code"],
-        separator: " - ",
-        clearable: true,
+        name: "salesOrder", label: "Sales Order No", type: "select", options: "orders",
+        apiEndpoint: "/api/orders/saleOrder", valueKey: "order_no", nameKey: "order_no", clearable: true,
+      },
+      {
+        name: "item", label: "Issued Material", type: "select", options: "products",
+        apiEndpoint: "/api/setup/items", valueKey: "itcd", nameKeys: ["itcd", "item", "code"], separator: " - ", clearable: true,
+      },
+      {
+        name: "category", label: "Category", type: "select", options: "itemCategories",
+        default: { value: "", label: "All Categories" }, apiEndpoint: "/api/setup/item_categories", nameKey: "ic_name", clearable: true,
+      },
+      {
+        name: "godown", label: "Godown", type: "select", options: "godowns", nameKey: "godown",
+        default: { value: "", label: "All Godowns" }, apiEndpoint: "/api/setup/godowns?includeInactive=true", clearable: true,
       },
     ],
-
-    // Main columns
     columns: [
-      {
-        field: "dated",
-        headerName: "Date",
-        width: 30,
-        type: "date",
-        valueGetter: (params) => {
-          if (!params.row.dated) return "";
-          return new Date(params.row.dated).toLocaleDateString("en-PK", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-          });
-        },
-      },
-      {
-        field: "vr_no",
-        headerName: "VR No",
-        width: 20,
-      },
-      {
-        field: "process_order_no",
-        headerName: "Process Order No",
-        width: 30,
-      },
-      {
-        field: "sales_order_no",
-        headerName: "Sales Order No",
-        width: 30,
-      },
-      {
-        field: "issued_item_code",
-        headerName: "Material Code",
-        width: 25,
-        valueGetter: (params) => params.row.issued_item?.itcd || "",
-      },
-      {
-        field: "issued_item_name",
-        headerName: "Material Name",
-        width: 60,
-        valueGetter: (params) => params.row.issued_item?.item || "",
-      },
-      {
-        field: "issued_qty",
-        headerName: "Issued Qty",
-        width: 30,
-        type: "number",
-        valueGetter: (params) => {
-          const qty =
-            params.row.transactions?.reduce(
-              (sum, t) => sum + (t.qty || 0),
-              0
-            ) || 0;
-          return qty.toLocaleString();
-        },
-      },
+      { field: "dated", headerName: "Date", width: 16, type: "date" },
+      { field: "tran_id", headerName: "Voucher #", width: 11, type: "text" },
+      { field: "vr_no", headerName: "VR No", width: 10, type: "text" },
+      { field: "import_no", headerName: "Imported No", width: 12, type: "text" },
+      { field: "source_label", headerName: "Entry", width: 18 },
+      { field: "dispatch_no", headerName: "Dispatch No", width: 12, type: "text" },
+      { field: "godown_name", headerName: "Godown", width: 18 },
+      { field: "item_code", headerName: "Code", width: 10, type: "text" },
+      { field: "item_name", headerName: "Material", width: 36 },
+      { field: "category", headerName: "Category", width: 22 },
+      { field: "qty", headerName: "Qty", width: 14, type: "number", showTotal: true },
+      { field: "unit", headerName: "Unit", width: 8 },
+      { field: "batch_no", headerName: "Batch No", width: 14 },
+      { field: "used_for", headerName: "Used For (A/c)", width: 30, feature: "materialIssue.usedForAccount" },
+      { field: "reason", headerName: "Reason", width: 18 },
+      { field: "process_order_no", headerName: "Process Order", width: 13, type: "text" },
+      { field: "po_item_name", headerName: "Issued For (product)", width: 32 },
+      { field: "process_order_status", headerName: "PO Status", width: 12 },
+      { field: "sales_order_no", headerName: "Sale Order", width: 11, type: "text" },
+      { field: "narration", headerName: "Narration", width: 30 },
+      { field: "line_narration", headerName: "Line Note", width: 26 },
     ],
-
-    // Detail columns (for expanded view)
-    detailColumns: [
-      {
-        field: "item_code",
-        headerName: "Material Code",
-        width: 25,
-        valueGetter: (params) =>
-          params.row.itemDetails?.itcd || params.row.itcd || "",
-      },
-      {
-        field: "item_name",
-        headerName: "Material Name",
-        width: 80,
-        valueGetter: (params) => params.row.itemDetails?.item || "",
-      },
-      {
-        field: "qty",
-        headerName: "Quantity",
-        width: 25,
-        type: "number",
-      },
-      {
-        field: "rate",
-        headerName: "Rate",
-        width: 25,
-        type: "currency",
-      },
-      {
-        field: "amount",
-        headerName: "Amount",
-        width: 30,
-        type: "currency",
-      },
-      {
-        field: "godown",
-        headerName: "Godown",
-        width: 40,
-        valueGetter: (params) => params.row.godownDetails?.godown || "",
-      },
-      {
-        field: "remarks",
-        headerName: "Remarks",
-        width: 80,
-        valueGetter: (params) => params.row.narration1 || "",
-      },
-    ],
-
-    summaryFields: [
-      {
-        field: "total_transactions",
-        label: "Total Transactions",
-        type: "number",
-      },
-      {
-        field: "total_issued_qty",
-        label: "Total Issued Quantity",
-        type: "number",
-      },
-      { field: "total_amount", label: "Total Amount", type: "currency" },
-    ],
-
-    exportOptions: {
-      pdf: true,
-      excel: true,
-      csv: false,
+    layout: {
+      pinned: ["dated", "tran_id"],
+      groups: [
+        { id: "doc", label: "Voucher", fields: ["vr_no", "import_no", "source_label", "dispatch_no", "godown_name"], foldTo: "source_label" },
+        { id: "item", label: "Material issued", fields: ["item_code", "item_name", "category", "qty", "unit", "batch_no", "used_for", "reason"], foldTo: "qty" },
+        { id: "po", label: "Process order", fields: ["process_order_no", "po_item_name", "process_order_status", "sales_order_no"], foldTo: "process_order_no" },
+        { id: "notes", label: "Notes", fields: ["narration", "line_narration"], foldTo: "narration" },
+      ],
+      views: [
+        { id: "lines", label: "Lines", fields: ["source_label", "godown_name", "item_code", "item_name", "qty", "unit", "used_for", "reason", "process_order_no", "po_item_name"] },
+        { id: "all", label: "Everything" },
+      ],
+      defaultView: "lines",
+      card: { title: "item_name", subtitle: "source_label", figures: ["qty", "dated", "process_order_no", "used_for"] },
     },
+    summaryFields: [
+      { field: "total_transactions", label: "Vouchers", type: "number" },
+      { field: "total_lines", label: "Lines", type: "number" },
+      { field: "total_items", label: "Materials", type: "number" },
+      { field: "total_qty", label: "Total Issued Qty", type: "number" },
+    ],
+    exportOptions: { pdf: true, excel: true, csv: false },
   },
 
   materialTransfer: {
@@ -7963,7 +7848,8 @@ export const REPORT_CONFIG = {
       { field: "acname", headerName: "Account", width: 30 },
       { field: "against", headerName: "Against account", width: 35 },
       { field: "tran_type", headerName: "Type", width: 25 },
-      { field: "narration", headerName: "Narration", width: 45 },
+      // An "Auto Entry" / empty line shows its voucher's narration (fillParentNarrations)
+      { field: "narration", headerName: "Narration", width: 45, className: "whitespace-pre-line" },
       // Invoice / return items
       { field: "item_code", headerName: "Code", width: 20 },
       { field: "item_name", headerName: "Item", width: 30 },
@@ -8149,14 +8035,15 @@ export const REPORT_CONFIG = {
       },
     ],
     summaryFields: [
+      // Cash/bank account: debit = money in (receipt), credit = money out (payment).
       {
         field: "total_debit",
-        label: "Total Paymnets",
+        label: "Total Receipts (Debit)",
         type: "currency",
       },
       {
         field: "total_credit",
-        label: "Total Receipts",
+        label: "Total Payments (Credit)",
         type: "currency",
       },
       {
@@ -10921,6 +10808,80 @@ export const REPORT_CONFIG = {
       excel: true,
     },
   },
+  // -- Production Summary (Issued vs Produced) --------------------------------
+  // Per produced item: what was produced in the period and every item issued
+  // for it — process orders only (lib/reports/productionSummary.js).
+  productionSummary: {
+    title: "Production Summary",
+    description: "Per item: how much was produced in the period and how much of each item was issued for it — process orders only",
+    apiEndpoint: "/api/reports/productionSummary",
+    showSummary: true,
+    // PDF: every column on one A4 page width (wideExport.js)
+    pdfFitWidth: true,
+    filters: [
+      { name: "dateFrom", label: "From Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
+      { name: "dateTo", label: "To Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0) },
+      {
+        name: "product", label: "Product", type: "select", options: "products",
+        default: { value: "", label: "All Products" }, apiEndpoint: "/api/setup/items",
+        valueKey: "itcd", nameKeys: ["itcd", "item"], separator: " - ", clearable: true,
+      },
+    ],
+    columns: [
+      { field: "prod_code", headerName: "Prod Code", width: 10, type: "text" },
+      { field: "prod_name", headerName: "Prod Item Name", width: 34 },
+      { field: "prod_qty", headerName: "Prod Qty", width: 14, type: "number", showTotal: true },
+      { field: "iss_code", headerName: "Iss Code", width: 10, type: "text" },
+      { field: "iss_name", headerName: "Iss Item Name", width: 34 },
+      { field: "iss_qty", headerName: "Iss Qty", width: 14, type: "number", showTotal: true },
+    ],
+    // One group per produced item: its issues under it; the subtotal = the
+    // header's own figures (produced qty + Σ issued); grand total = Σ groups.
+    layout: {
+      // Both pinned: the group / total row text spans the pinned columns, so
+      // the item name fits instead of being cut in the narrow code column.
+      pinned: ["prod_code", "prod_name"],
+      groupRows: {
+        levels: [
+          {
+            header: "product_header",
+            title: "Product",
+            label: (h) => h.label,
+            totalFrom: "header",
+            subtotalLabel: (h) => `Total ${h.prod_name || ""}`.trim(),
+          },
+        ],
+        detail: "issue_row",
+        grandTotal: "groups",
+        // Opens as a flat list; "Group rows by Product" can be ticked
+        startUngrouped: true,
+      },
+      card: { title: "iss_name", subtitle: "prod_name", figures: ["iss_qty", "prod_qty"] },
+    },
+    // Drill trail (rule 15): the process-order productions of the item / the
+    // process-order issues of the material, same period → each voucher.
+    drill: [
+      {
+        label: "Open productions of this item",
+        when: (row) => !!row.prod_code,
+        href: (row, filters) =>
+          reportHref("materialProduction", { dateFrom: filters.dateFrom, dateTo: filters.dateTo, item: row.prod_code, source: "PROCESS_ORDER" }),
+      },
+      {
+        label: "Open issues of this material",
+        when: (row) => !!row.iss_code,
+        href: (row, filters) =>
+          reportHref("materialIssuance", { dateFrom: filters.dateFrom, dateTo: filters.dateTo, item: row.iss_code, source: "PROCESS_ORDER" }),
+      },
+    ],
+    summaryFields: [
+      { field: "totalProduced", label: "Total Produced", type: "number" },
+      { field: "totalIssued", label: "Total Issued", type: "number" },
+      { field: "products", label: "Products", type: "number" },
+    ],
+    exportOptions: { excel: true, pdf: true },
+  },
+
   processOrderReconciliation: {
     title: "Process Order Reconciliation",
     description: "Issuance vs production reconciliation by process order",
@@ -10962,92 +10923,60 @@ export const REPORT_CONFIG = {
         nameKeys: ["code", "item"],
         separator: " - ",
       },
+      // Category of the item PRODUCED on the order (Item Category setup)
       {
-        name: "category",
-        label: "Category",
-        type: "select",
-        options: [
-          { value: "SEMI FINISHED (HALB)", label: "SemiFinished" },
-          { value: "FINISHED GOODS (FERT)", label: "Finished Goods" },
-        ],
-        default: { value: "", label: "All Category" },
-        clearable: true,
+        name: "category", label: "Category", type: "select", options: "itemCategories",
+        default: { value: "", label: "All Categories" }, apiEndpoint: "/api/setup/item_categories",
+        nameKey: "ic_name", clearable: true,
       },
     ],
+    // Row stream (lib/reports/processOrderReconciliation.js): each process
+    // order (its header = its totals) and under it every material issued and
+    // item produced on it — shown in the report itself, no click needed. The
+    // PDF export keeps the reconciliation format.
     columns: [
-      { field: "process_order_no", headerName: "Process Order", width: 35 },
-      {
-        field: "dated",
-        headerName: "Date",
-        width: 30,
-        type: "date",
-        valueGetter: (params) =>
-          params.row.dated
-            ? new Date(params.row.dated).toLocaleDateString("en-PK", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-            })
-            : "",
-      },
-      // {
-      //   field: "mm", headerName: "MM#", width: 25,
-      //   valueGetter: (params) =>
-      //     params.row.process_order_no ? params.row.mm : "",
-      // },
-      {
-        field: "code",
-        headerName: "Ink Code",
-        width: 40,
-        valueGetter: (params) =>
-          params.row.process_order_no ? params.row.code : "",
-
-      },
-      {
-        field: "material_description",
-        headerName: "Material Description",
-        width: 70,
-        valueGetter: (params) =>
-          params.row.process_order_no ? params.row.material_description : "",
-      },
-      {
-        field: "batch_no",
-        headerName: "Batch No",
-        width: 40,
-        valueGetter: (params) =>
-          params.row.process_order_no ? params.row.batch_no : "",
-
-      },
-
-
-      { field: "issuance", headerName: "Qty Issued", width: 12, type: "number" },
-      {
-        field: "production",
-        headerName: "Qty Produced",
-        width: 12,
-        type: "number",
-      },
-      { field: "var", headerName: "Variance", width: 10, type: "number" },
-      { field: "var_percent", headerName: "Var %", width: 10, type: "number" },
+      { field: "kind", headerName: "Line", width: 16 },
+      { field: "mm", headerName: "MM #", width: 10, type: "text" },
+      { field: "code", headerName: "Ink Code", width: 14 },
+      { field: "material_description", headerName: "Material Description", width: 44 },
+      { field: "category", headerName: "Category", width: 22 },
+      { field: "batch_no", headerName: "Batch No", width: 14 },
+      { field: "issuance", headerName: "Qty Issued", width: 14, type: "number", showTotal: true },
+      { field: "production", headerName: "Qty Produced", width: 14, type: "number", showTotal: true },
+      { field: "var", headerName: "Variance (Prod − Issue)", width: 16, type: "number", showTotal: true },
+      { field: "var_percent", headerName: "Var %", width: 10, type: "percent" },
     ],
     summaryFields: [
-      {
-        field: "total_process_orders",
-        label: "Total Process Orders",
-        type: "number",
-      },
-      { field: "total_issuance", label: "Total Issuance", type: "number" },
-      { field: "total_production", label: "Total Production", type: "number" },
-      { field: "total_variance", label: "Total Variance", type: "number" },
-      { field: "total_variance_percent", label: "Total Variance %", type: "number" },
+      { field: "total_process_orders", label: "Process Orders", type: "number" },
+      { field: "total_issuance", label: "Total Issued", type: "number" },
+      { field: "total_production", label: "Total Produced", type: "number" },
+      { field: "total_variance", label: "Variance", type: "number" },
+      { field: "total_variance_percent", label: "Variance %", type: "number" },
     ],
-    // Wide engine (rule 15) for the list. A row's "Open reconciliation"
-    // opens the order's own reconciliation window (material-wise issue vs
-    // production, with its own PDF / Excel) — that window keeps its own UI.
+    // Issued lines blue, produced lines green.
+    rowTextClass: (row) =>
+      row?.kind === "Produced" ? "font-semibold text-emerald-700 dark:text-emerald-300"
+        : row?.kind === "Issued" ? "text-blue-800 dark:text-blue-300" : "",
     layout: {
-      pinned: ["process_order_no", "dated"],
-      groups: [{ id: "qty", label: "Quantities", fields: ["issuance", "production", "var", "var_percent"], foldTo: "var" }],
-      card: { title: "material_description", subtitle: "process_order_no", figures: ["issuance", "production", "var", "var_percent"] },
+      pinned: ["kind", "material_description"],
+      groupRows: {
+        levels: [
+          {
+            header: "po_header",
+            title: "Process order",
+            label: (h) => {
+              const d = h.dated ? new Date(h.dated).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "";
+              const v = Number(h.var_percent || 0);
+              return `Process Order ${h.process_order_no}  ·  ${d}  ·  ${h.mm ? `${h.mm} ` : ""}${h.material_description || ""}${h.batch_no ? `  ·  Batch ${h.batch_no}` : ""}${h.status ? `  ·  ${h.status}` : ""}  ·  Var ${v.toFixed(2)}%`;
+            },
+            totalFrom: "header",
+            subtotalLabel: (h) => `Process Order ${h.process_order_no} total`,
+          },
+        ],
+        detail: "line",
+        grandTotal: "groups",
+      },
+      card: { title: "material_description", subtitle: "kind", figures: ["issuance", "production", "var", "var_percent"] },
     },
     exportOptions: {
       pdf: true,
@@ -11573,13 +11502,14 @@ export const REPORT_CONFIG = {
     },
   },
 
-  // Returnable Packing (lib/reports/returnablePacking.js): who holds whose
-  // drums — customers (Dispatch out, Dispatch Return / empty-drum GRN back)
-  // and vendors (GRN in, GRN Return back). Balance = one row per party ×
+  // Returnable / Loan Packing (lib/reports/returnablePacking.js): whose drums
+  // are where — OURS (Returnable: out on Dispatch / GRN Return, back on
+  // Dispatch Return / GRN) and THEIRS (Loan: in on GRN / Dispatch Return, given
+  // back on Dispatch / GRN Return). Balance = one row per register × party ×
   // packing, drilling to its Movements (one row per voucher line).
   returnablePacking: {
     title: "Returnable Packing",
-    description: "Returnable drums with customers and vendors' drums with us — balance, age and every movement",
+    description: "Our returnable drums with parties and parties' loan drums with us — balance, age and every movement",
     apiEndpoint: "/api/reports/returnablePacking",
 
     filters: [
@@ -11611,12 +11541,12 @@ export const REPORT_CONFIG = {
       },
       {
         name: "side",
-        label: "Customers / Vendors",
+        label: "Register",
         type: "select",
         options: [
           { value: "all", label: "Both" },
-          { value: "customer", label: "Customers — our drums with them" },
-          { value: "vendor", label: "Vendors — their drums with us" },
+          { value: "ours", label: "Ours (Returnable) — our drums with parties" },
+          { value: "theirs", label: "Theirs (Loan) — parties' drums with us" },
         ],
         default: { value: "all", label: "Both" },
         clearable: false,
@@ -11671,7 +11601,8 @@ export const REPORT_CONFIG = {
       { field: "doc_type", headerName: "Document", width: 22 },
       { field: "doc_no", headerName: "Doc No", width: 16 },
       { field: "manual_no", headerName: "Manual No", width: 18 },
-      { field: "side", headerName: "Side", width: 14 },
+      { field: "side", headerName: "Register", width: 24 },
+      { field: "mode", headerName: "Packing", width: 14 },
       { field: "pycd", headerName: "Party Code", width: 16 },
       { field: "party", headerName: "Party", width: 40 },
       { field: "pack_code", headerName: "Code", width: 16 },
@@ -11679,8 +11610,8 @@ export const REPORT_CONFIG = {
       { field: "how", headerName: "Movement", width: 30 },
       { field: "godown", headerName: "Godown", width: 22 },
       { field: "opening", headerName: "Opening", width: 16, type: "number", showTotal: true },
-      { field: "added", headerName: "Out / Received", width: 18, type: "number", showTotal: true },
-      { field: "returned", headerName: "Returned", width: 16, type: "number", showTotal: true },
+      { field: "added", headerName: "Added (out / received)", width: 18, type: "number", showTotal: true },
+      { field: "returned", headerName: "Settled (back / given back)", width: 18, type: "number", showTotal: true },
       { field: "balance", headerName: "Balance", width: 16, type: "number", showTotal: true },
       { field: "with_whom", headerName: "Held", width: 20 },
       { field: "oldest_out", headerName: "Oldest Out Since", width: 20, type: "date" },
@@ -11697,7 +11628,7 @@ export const REPORT_CONFIG = {
               {
                 id: "movements",
                 label: "Movements",
-                fields: ["dated", "doc_type", "doc_no", "manual_no", "side", "party", "pack_name", "how", "godown", "added", "returned", "balance"],
+                fields: ["dated", "doc_type", "doc_no", "manual_no", "side", "mode", "party", "pack_name", "how", "godown", "added", "returned", "balance"],
               },
               { id: "all", label: "All columns" },
             ],
@@ -11744,9 +11675,10 @@ export const REPORT_CONFIG = {
     ],
 
     summaryFields: [
-      { field: "with_customers", label: "Drums with customers", type: "number" },
-      { field: "with_us", label: "Vendors' drums with us", type: "number" },
-      { field: "parties_owing", label: "Customers holding drums", type: "number" },
+      { field: "with_customers", label: "Our drums with parties (Returnable)", type: "number" },
+      { field: "with_us", label: "Parties' drums with us (Loan)", type: "number" },
+      { field: "parties_owing", label: "Parties holding our drums", type: "number" },
+      { field: "parties_lent", label: "Parties whose drums we hold", type: "number" },
       { field: "oldest_days", label: "Oldest out (days)", type: "number" },
     ],
 
@@ -12564,7 +12496,7 @@ export const REPORT_CONFIG = {
         default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0),
       },
       {
-        name: "product",
+        name: "product", multiple: true,
         label: "Product",
         type: "select",
         options: "products",
@@ -12576,7 +12508,7 @@ export const REPORT_CONFIG = {
         clearable: true,
       },
       {
-        name: "category",
+        name: "category", multiple: true,
         label: "Category",
         type: "select",
         options: "itemCategories",
@@ -12676,6 +12608,13 @@ export const REPORT_CONFIG = {
         { field: "purchase_services_amount", headerName: "Pur Services Total", width: 14, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
         { field: "purchase_landed_rate", headerName: "Landed Rate", width: 13, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
         { field: "purchase_landed_amount", headerName: "Landed Amt", width: 15, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
+        // ── Opening + Purchase (landed) ───────────────────────────────────────
+        // Average Cost = (Open Value + Landed Amt) ÷ (Open Qty + purchases with a value)
+        { field: "opening_purchase_qty", headerName: "Open + Pur Qty", width: 14, type: "number", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
+        { field: "opening_purchase_value", headerName: "Open + Pur Value", width: 16, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
+        { field: "opening_purchase_rate", headerName: "Average Cost", width: 14, type: "currency", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
+        // GRN qty not invoiced yet — no value, so not in the Average Cost
+        { field: "opening_purchase_unvalued_qty", headerName: "Not Valued Yet (Qty)", width: 14, type: "number", cellClass: "text-right" },
         // ── Purchase Return ───────────────────────────────────────────────────
         { field: "purchase_ret_qty", headerName: "Pur Ret Qty", width: 13, type: "number", cellClass: "text-right", valueFormatter: (p) => p.value ?? 0 },
         { colId: "purchase_ret_rate", headerName: "Pur Ret Rate", width: 13, type: "currency", cellClass: "text-right", valueGetter: rawPurRetRate },
@@ -12744,6 +12683,7 @@ export const REPORT_CONFIG = {
         opening_rate: ["opening_value", "opening_stock"],
         purchase_rate: ["purchase_amount", "purchase_qty"],
         purchase_landed_rate: ["purchase_landed_amount", "purchase_qty"],
+        opening_purchase_rate: ["opening_purchase_value", "opening_purchase_valued_qty"],
         purchase_ret_rate: ["purchase_ret_amount", "purchase_ret_qty"],
         material_production_rate: ["material_production_amount", "material_production_qty"],
         production_materials_rate: ["production_materials_amount", "material_production_qty"],
@@ -12774,6 +12714,8 @@ export const REPORT_CONFIG = {
       const groups = [
         G("open", "Opening", "opening_stock", "opening_rate", "opening_value"),
         { id: "pur", label: "Purchase", fields: ["purchase_qty", "purchase_rate", "purchase_amount", "purchase_tax_amount", "purchase_services_amount", "purchase_landed_rate", "purchase_landed_amount"], foldTo: "purchase_landed_amount" },
+        // Opening + Purchase (landed): Total Qty, Total Value, Average Cost
+        { id: "openpur", label: "Opening + Purchase", fields: ["opening_purchase_qty", "opening_purchase_value", "opening_purchase_rate", "opening_purchase_unvalued_qty"], foldTo: "opening_purchase_rate" },
         { id: "purret", label: "Purchase return", fields: ["purchase_ret_qty", "purchase_ret_rate", "purchase_ret_amount", "purchase_ret_tax_amount"], foldTo: "purchase_ret_amount" },
         { id: "prod", label: "Production", fields: ["material_production_qty", "production_materials_rate", "production_materials_amount", "production_plant_rate", "production_plant_amount", "material_production_rate", "material_production_amount"], foldTo: "material_production_amount" },
         // In-process items only (costing.inProcessLink): issues for its production item
@@ -12798,8 +12740,15 @@ export const REPORT_CONFIG = {
         1: ["production_materials_rate", "production_plant_rate", "material_production_rate"],
         2: ["production_materials_amount", "production_plant_amount", "material_production_amount"],
       };
+      // Opening + Purchase: qty (and what is not valued yet), rate, value — by role.
+      const OPUR = {
+        0: ["opening_purchase_qty", "opening_purchase_unvalued_qty"],
+        1: ["opening_purchase_rate"],
+        2: ["opening_purchase_value"],
+      };
       const pick = (n) => groups.flatMap((g) => {
         if (g.id === "linked") return LINKED[n];
+        if (g.id === "openpur") return OPUR[n];
         if (g.id === "prod") return PROD[n];
         const own = g.fields.filter((f) => !TAX.has(f));
         const tax = n === 2 ? g.fields.filter((f) => TAX.has(f)) : [];
@@ -13293,7 +13242,7 @@ export const REPORT_CONFIG = {
   //       label: "Batch No",
   //       type: "select",
   //       options: "batches",
-  //       apiEndpoint: "/api/quality/batches",
+  //       apiEndpoint: "/api/forms/qualitycontrol?batches=1",
   //       valueKey: "batch_no",
   //       nameKey: "batch_no",
   //       clearable: true,
@@ -13494,6 +13443,9 @@ export const REPORT_CONFIG = {
       { prefix: "sale_svc_c", band: "svcSale", bandLabel: "Sale services (in Services)" },
       { prefix: "landed_svc_c", band: "svcLanded", bandLabel: "Landed services (in RM Cost)" },
     ],
+    // filter "Services shown by: Each service" → the same bands, one column per
+    // service (route: servicesByService, landedCost serviceCategoryColumns bySvc)
+    servicesByFilter: true,
 
     filters: [
       {
@@ -13511,7 +13463,7 @@ export const REPORT_CONFIG = {
         default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0),
       },
       {
-        name: "product",
+        name: "product", multiple: true,
         label: "Product",
         type: "select",
         options: "products",
@@ -13523,7 +13475,7 @@ export const REPORT_CONFIG = {
         clearable: true,
       },
       {
-        name: "category",
+        name: "category", multiple: true,
         label: "Category",
         type: "select",
         options: "itemCategories",
@@ -13543,6 +13495,17 @@ export const REPORT_CONFIG = {
         label: "Show Conversion Cost (CC)",
         type: "checkbox",
         default: false,
+      },
+      {
+        name: "servicesBy",
+        label: "Services shown by",
+        type: "select",
+        options: [
+          { value: "category", label: "Service category" },
+          { value: "service", label: "Each service" },
+        ],
+        default: { value: "category", label: "Service category" },
+        clearable: false,
       },
       // Purchase amounts: Gross (the standard, what the journals post) or Net —
       // with the purchase sales tax, also inside production, to match the old
@@ -13613,7 +13576,16 @@ export const REPORT_CONFIG = {
         width: 16,
         type: "currency",
       },
-      // Total Cost
+      // Packing the goods went out in (dispatch lines' packing material × no. of
+      // packs, less dispatch returns; "Returnable?" lines left out — they come
+      // back) at each packing item's Issue Rate — IN cost of goods sold while
+      // Settings → Features "costing.packingInCogs" is on.
+      // Click a row: each packing material, packs, rate, amount.
+      { field: "packing_used", headerName: "Packing Used", width: 40, feature: "costing.packingInCogs" },
+      { field: "packing_qty", headerName: "Packs", width: 12, type: "number", feature: "costing.packingInCogs" },
+      { field: "packing_cost_rate", headerName: "Packing Rate / Unit Sold", width: 16, type: "currency", feature: "costing.packingInCogs" },
+      { field: "packing_cost_amount", headerName: "Packing Cost", width: 18, type: "currency", feature: "costing.packingInCogs" },
+      // Total Cost = the goods + their packing
       {
         field: "total_cost_rate",
         headerName: "Total Cost Rate",
@@ -13668,11 +13640,24 @@ export const REPORT_CONFIG = {
       { field: "total_rm_cost", label: "Total RM Cost", type: "currency" },
       { field: "total_cc_cost", label: "Total CC Cost", type: "currency" },
       { field: "total_services_cost", label: "Total Services", type: "currency" },
+      { field: "total_packing_cost", label: "Total Packing", type: "currency", feature: "costing.packingInCogs" },
       { field: "total_cost", label: "Total Cost", type: "currency" },
       { field: "total_margin", label: "Total Margin (excl CC)", type: "currency" },
       { field: "avg_gross_margin", label: "Avg Margin %", type: "percent" },
       { field: "total_gross_profit", label: "Total Gross Profit", type: "currency" },
       { field: "avg_gross_profit_pct", label: "Avg GP %", type: "percent" },
+    ],
+
+    // Click a row → the packing materials it went out in (row.materials);
+    // only while "costing.packingInCogs" is on (lib/features/apply.js)
+    detailFeature: "costing.packingInCogs",
+    detailColumns: [
+      { field: "packing_code", headerName: "Packing #", width: 12, type: "text" },
+      { field: "packing_ref", headerName: "Code", width: 14 },
+      { field: "packing_name", headerName: "Packing Material", width: 40 },
+      { field: "packs", headerName: "Packs Used", width: 14, type: "number" },
+      { field: "rate", headerName: "Rate", width: 14, type: "currency" },
+      { field: "amount", headerName: "Amount", width: 16, type: "currency" },
     ],
 
     getColumns(filters) {
@@ -13691,7 +13676,7 @@ export const REPORT_CONFIG = {
       label: "Post COGS JV",
       confirmTitle: "Post Cost of Goods Sold Journal Voucher",
       confirmMessage:
-        "This creates a balanced Journal Voucher (JV / tran_code 3) for the selected period: DEBIT the COGS account (49) and CREDIT each item's stock account for the total cost. Lines sharing the same GL account are merged. Continue?",
+        "This creates a balanced Journal Voucher (JV / tran_code 3) for the selected period: DEBIT the COGS account and CREDIT each item's stock account for the goods' cost — and, when packing is part of cost of goods sold (Settings → Features), each packing material's stock account for the packing the goods went out in (returnable packing left out). Lines sharing the same GL account are merged. Continue?",
     },
 
     exportOptions: { pdf: true, excel: true, csv: true },
@@ -13765,6 +13750,124 @@ export const REPORT_CONFIG = {
     exportOptions: { pdf: true, excel: true, csv: true },
   },
 
+  // ─── Rate Build-up ───────────────────────────────────────────────────────
+  // How each item's rate in Stock Activity With Rate comes about — opening,
+  // purchases, services, production (with every material used and its rate),
+  // CC (conversion cost), linked production (in-process items) = the blended rate.
+  // Stock Activity's own figures, only laid out (lib/reports/rateBuildup.js).
+  rateBuildup: {
+    title: "Rate Build-up",
+    description: "How each item's rate is made: opening, purchases, services, production with every material used and its rate, CC (conversion cost) and linked production — adding up to the blended rate of Stock Activity With Rate",
+    apiEndpoint: "/api/reports/rateBuildup",
+    showSummary: true,
+    filters: [
+      { name: "dateFrom", label: "From Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
+      { name: "dateTo", label: "To Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0) },
+      {
+        name: "product", multiple: true, label: "Product", type: "select", options: "products",
+        default: { value: "", label: "All Products" }, apiEndpoint: "/api/setup/items",
+        valueKey: "itcd", nameKeys: ["itcd", "item", "code"], separator: " - ", clearable: true,
+      },
+      {
+        name: "category", multiple: true, label: "Category", type: "select", options: "itemCategories",
+        default: { value: "", label: "All Categories" }, apiEndpoint: "/api/setup/item_categories",
+        nameKey: "ic_name", clearable: true,
+      },
+      {
+        name: "godown", label: "Godown", type: "select", nameKey: "godown",
+        default: { value: "", label: "All Godowns" }, options: "godowns",
+        apiEndpoint: "/api/setup/godowns?includeInactive=true", clearable: true,
+      },
+      {
+        name: "producedOnly", label: "Items", type: "select",
+        options: [
+          { value: "", label: "All items" },
+          { value: "produced", label: "Produced items only" },
+          { value: "linked", label: "Linked items only (in-process items)", feature: "costing.inProcessLink" },
+        ],
+        default: { value: "", label: "All items" },
+      },
+      {
+        name: "amountBasis", label: "Purchase amounts", type: "select",
+        options: [
+          { value: "gross", label: "Gross — without sales tax (standard)" },
+          { value: "net", label: "Net — with sales tax" },
+        ],
+        default: { value: "gross", label: "Gross — without sales tax (standard)" },
+        clearable: false,
+      },
+    ],
+    columns: [
+      { field: "step", headerName: "Step", width: 30 },
+      { field: "source_code", headerName: "Material #", width: 11, type: "text" },
+      { field: "source_name", headerName: "Material / From", width: 34 },
+      { field: "qty", headerName: "Qty", width: 14, type: "number", showTotal: true },
+      { field: "rate", headerName: "Rate", width: 13, type: "currency", totalRatio: { num: "amount", den: "qty" } },
+      { field: "amount", headerName: "Amount", width: 17, type: "currency", showTotal: true },
+      { field: "share", headerName: "% of total", width: 11, type: "percent" },
+      { field: "note", headerName: "How", width: 42 },
+    ],
+    // Each step its own colour; the materials behind a line indented and
+    // lighter; the closing line in the brand colour.
+    rowTextClass: (row) => ({
+      opening: "font-semibold text-slate-700 dark:text-slate-200",
+      purchase: "font-semibold text-blue-700 dark:text-blue-300",
+      services: "font-semibold text-purple-700 dark:text-purple-300",
+      return: "font-semibold text-red-700 dark:text-red-300",
+      production: "font-semibold text-emerald-700 dark:text-emerald-300",
+      cc: "font-semibold text-amber-700 dark:text-amber-300",
+      linked: "font-semibold text-indigo-700 dark:text-indigo-300",
+      material: "text-[12px] text-muted-foreground",
+      info: "text-[12px] italic text-muted-foreground",
+      closing: "font-semibold text-primary",
+      // packing sent with its sales — COGS, not in the rate
+      packing: "text-orange-700 dark:text-orange-300",
+    })[row?.kind] || "",
+    // One group per item: its header row = the blended result (kept as the
+    // subtotal — it is Σ the steps); the materials behind a production /
+    // linked line are shown where they stand and never added.
+    layout: {
+      pinned: ["step"],
+      groupRows: {
+        levels: [
+          {
+            header: "item_header",
+            title: "Item",
+            label: (h) => {
+              const f = (v, d = 0) => Number(v || 0).toLocaleString("en-US", { maximumFractionDigits: d });
+              return `${h.product_code} · ${h.product_name}${h.category ? ` [${h.category}]` : ""}  —  RATE ${f(h.rate, 2)}  ·  closing ${f(h.closing_qty)} = ${f(h.closing_value)}`;
+            },
+            totalFrom: "header",
+            subtotalLabel: (h) => `= Blended rate ${h.product_name}`,
+          },
+        ],
+        detail: "step",
+        extra: { material: "line" },
+        grandTotal: false,
+      },
+      card: { title: "step", subtitle: "source_name", figures: ["qty", "rate", "amount", "share"] },
+    },
+    drill: [
+      {
+        label: "Open stock ledger",
+        when: (row) => !!row.product_code,
+        href: (row, filters) =>
+          stockLedgerHref({ item: row.source_code || row.product_code, dateFrom: filters.dateFrom, dateTo: filters.dateTo, godown: filters.godown }),
+      },
+      {
+        label: "Open Stock Activity With Rate",
+        when: (row) => !!row.product_code,
+        href: (row, filters) =>
+          reportHref("stockActivityWithRate", { ...pickFilters(filters, ["dateFrom", "dateTo", "godown", "amountBasis"]), product: row.product_code }),
+      },
+    ],
+    summaryFields: [
+      { field: "total_items", label: "Items", type: "number" },
+      { field: "produced_items", label: "Produced", type: "number" },
+      { field: "closing_value", label: "Closing Value", type: "currency" },
+    ],
+  },
+
   // ─── Cost of Goods Manufactured ──────────────────────────────────────────
   costOfGoodsManufactured: {
     title: "Cost of Goods Manufactured (COGM)",
@@ -13798,7 +13901,7 @@ export const REPORT_CONFIG = {
         default: { value: String(new Date().getFullYear()), label: String(new Date().getFullYear()) },
       },
       {
-        name: "product",
+        name: "product", multiple: true,
         label: "Materials",
         type: "select",
         options: "products",
@@ -13810,7 +13913,7 @@ export const REPORT_CONFIG = {
         clearable: true,
       },
       {
-        name: "category",
+        name: "category", multiple: true,
         label: "Category",
         type: "select",
         options: "itemCategories",
@@ -16071,12 +16174,26 @@ const HR_FILTERS = {
   day: () => [
     { name: "day", label: "Date", type: "date", required: true, default: new Date() },
   ],
-  month: () => [
-    { name: "month", label: "Month", type: "select", options: hrMonthOptions(), default: hrMonthOptions()[0], required: true },
+  // monthOptional: starts empty (the report then takes this month) so it can
+  // be picked first — the optional From / To wait for it.
+  month: (def) => [
+    def.monthOptional
+      ? { name: "month", label: "Month", type: "select", options: hrMonthOptions(), placeholder: "This month", clearable: true }
+      : { name: "month", label: "Month", type: "select", options: hrMonthOptions(), default: hrMonthOptions()[0], required: true },
+  ],
+  // Off by default; on → one row per employee per day (Daily Attendance columns).
+  dayWise: () => [
+    { name: "dayWise", label: "Day wise", type: "checkbox", default: false },
   ],
   range: () => [
     { name: "dateFrom", label: "From Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
     { name: "dateTo", label: "To Date", type: "date", required: true, default: new Date() },
+  ],
+  // Optional From / To (no default): left empty, the report keeps its Month.
+  // Off until a Month is picked; cleared when the Month changes.
+  optionalRange: () => [
+    { name: "dateFrom", label: "From Date", type: "date", clearable: true, disabledUntil: "month", dependsOn: "month" },
+    { name: "dateTo", label: "To Date", type: "date", clearable: true, disabledUntil: "month", dependsOn: "month" },
   ],
   monthRange: () => {
     const options = hrMonthOptions();

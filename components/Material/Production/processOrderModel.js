@@ -204,7 +204,9 @@ export const outputGodown = (o, setup) => o.godown ?? (o.finished_id ? godownFor
  * Inline validation.
  * @returns {{ outputs: Map<key, string[]>, lines: Map<key, string[]>, header: string[], count: number }}
  */
-export function validate({ header, outputs, lines, type, setup, stockShort = new Map(), blockOnStock = false, requireRecipe = false, requireBom = false }) {
+// allowAnyIssueQty: Settings → Features "production.issueQtyAnySign" — an
+// issuance qty may then be 0 or minus (it must still be filled in).
+export function validate({ header, outputs, lines, type, setup, stockShort = new Map(), blockOnStock = false, requireRecipe = false, requireBom = false, allowAnyIssueQty = false }) {
   const out = new Map();
   const ln = new Map();
   const head = [];
@@ -230,7 +232,9 @@ export function validate({ header, outputs, lines, type, setup, stockShort = new
   for (const l of lines) {
     if (l.kind === "instruction") continue;
     if (!l.material_id) push(ln, l.key, "Select the item to issue");
-    if (!(toNum(l.material_qty) > 0)) push(ln, l.key, "Enter the issue quantity");
+    if (allowAnyIssueQty) {
+      if (String(l.material_qty ?? "").trim() === "") push(ln, l.key, "Enter the issue quantity");
+    } else if (!(toNum(l.material_qty) > 0)) push(ln, l.key, "Enter the issue quantity");
     if (!l.godown) push(ln, l.key, "Select the issue godown");
     if (blockOnStock && stockShort.get(l.key) > 0) push(ln, l.key, "Not enough stock");
   }

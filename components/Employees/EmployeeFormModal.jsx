@@ -59,6 +59,10 @@ const optionalDate = z.preprocess(blank, z.coerce.date({ invalid_type_error: "En
 
 // Role names / options: the catalogue (Admin → Roles) — hooks/useRoles.js.
 
+// HR applies form value ⇄ stored hr_* (null = as the employee type).
+const hrAppliesValue = (v) => (v === true ? "YES" : v === false ? "NO" : "TYPE");
+const hrApplies = z.preprocess((v) => (v === "YES" || v === true ? true : v === "NO" || v === false ? false : null), z.boolean().nullable().optional());
+
 const baseFormSchema = z.object({
   // Pre-filled with the next available number but editable; fixed on edit.
   id: z.preprocess(blank, z.coerce.number({ invalid_type_error: "Employee ID must be a number" }).int().positive("Employee ID must be positive").optional()),
@@ -107,6 +111,11 @@ const baseFormSchema = z.object({
   residentialAddress: z.string().max(255, "Max 255 characters").optional().nullable(),
   bloodGroup: z.enum(BLOOD_GROUPS.map((b) => b.value)).optional().nullable(),
   salaryCategory: z.preprocess((v) => (v === "" ? null : v), z.enum(["DIRECT", "INDIRECT"]).optional().nullable()),
+  // HR applies (lib/hr/coverage.js): TYPE = as the employee type, YES / NO = this person's exception
+  hr_payroll: hrApplies,
+  hr_attendance: hrApplies,
+  hr_leave: hrApplies,
+  hr_loans: hrApplies,
   nextOfKinName: z.string().max(100, "Max 100 characters").optional().nullable(),
   nextOfKinRelation: z.string().max(50, "Max 50 characters").optional().nullable(),
   nextOfKinPhone: z.string().max(25, "Max 25 characters").optional().nullable(),
@@ -153,7 +162,7 @@ function buildFormSchema(hasExistingUser) {
 
 const SECTIONS = [
   { value: "personal", label: "Personal", icon: User, fields: ["id", "firstName", "middleName", "surname", "dob", "gender", "cnicNumber", "bloodGroup", "qualification", "status"] },
-  { value: "job", label: "Job", icon: Briefcase, fields: ["departmentId", "extraDepartmentIds", "designationId", "workLocationId", "branchId", "employeetypeId", "employeecatId", "salaryCategory", "managerId", "costCenterId", "hireDate", "dor"] },
+  { value: "job", label: "Job", icon: Briefcase, fields: ["departmentId", "extraDepartmentIds", "designationId", "workLocationId", "branchId", "employeetypeId", "employeecatId", "salaryCategory", "hr_payroll", "hr_attendance", "hr_leave", "hr_loans", "managerId", "costCenterId", "hireDate", "dor"] },
   { value: "contact", label: "Contact", icon: Phone, fields: ["phoneNumber", "emailAddress", "cityId", "residentialAddress", "emergencyContactName", "emergencyContactPhone", "nextOfKinName", "nextOfKinRelation", "nextOfKinPhone"] },
   { value: "pay", label: "Pay & Bank", icon: Wallet, fields: ["paymentMethod", "paidThroughId", "payType", "payFrequency", "rate", "bankId", "bank_bracnhId", "accountName", "accountNumber"] },
   { value: "login", label: "Login & Roles", icon: ShieldCheck, fields: ["username", "email", "role", "password", "confirmPassword"] },
@@ -211,6 +220,10 @@ function employeeToFormValues(employee) {
     residentialAddress: e.residentialAddress || "",
     bloodGroup: e.bloodGroup ?? null,
     salaryCategory: e.salaryCategory ?? null,
+    hr_payroll: hrAppliesValue(e.hr_payroll),
+    hr_attendance: hrAppliesValue(e.hr_attendance),
+    hr_leave: hrAppliesValue(e.hr_leave),
+    hr_loans: hrAppliesValue(e.hr_loans),
     nextOfKinName: e.nextOfKinName || "",
     nextOfKinRelation: e.nextOfKinRelation || "",
     nextOfKinPhone: e.nextOfKinPhone || "",
@@ -255,6 +268,43 @@ function TextField({ register, name, label, required, error, hint, className, ..
     <Field label={label} required={required} error={error?.message} hint={hint} className={className} htmlFor={`emp-${name}`}>
       <Input id={`emp-${name}`} aria-invalid={!!error} className={cn("h-10", invalidCls(error))} {...register(name)} {...inputProps} />
     </Field>
+  );
+}
+
+// ── HR applies (lib/hr/coverage.js) ─────────────────────────────────────
+// Each area follows the employee type (Setup → Employee Type) unless this
+// person is set to Yes / No. Stored as hr_* = null (as type) / true / false.
+const HR_APPLIES = [
+  ["hr_payroll", "Salary & payroll"],
+  ["hr_attendance", "Attendance"],
+  ["hr_leave", "Leave (needs attendance)"],
+  ["hr_loans", "Advances & loans"],
+];
+
+function HrAppliesFields({ control, errors, type }) {
+  return (
+    <div className="col-span-full rounded-lg border border-border p-3">
+      <h4 className="text-sm font-bold text-foreground">HR applies</h4>
+      <p className="mb-3 text-xs text-muted-foreground">
+        What HR covers for this person. "As employee type" follows {type?.name ? <b>{type.name}</b> : "the employee type"} (Setup → Employee Type); choose Yes / No only for an exception.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {HR_APPLIES.map(([name, label]) => (
+          <EnumSelect
+            key={name}
+            control={control}
+            name={name}
+            label={label}
+            error={errors?.[name]}
+            options={[
+              { value: "TYPE", label: `As employee type (${type && type[name] === false ? "No" : "Yes"})` },
+              { value: "YES", label: "Yes — for this person" },
+              { value: "NO", label: "No — for this person" },
+            ]}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -933,6 +983,10 @@ export default function EmployeeFormModal({
                   error={errors.salaryCategory}
                   options={[{ value: "DIRECT", label: "Direct" }, { value: "INDIRECT", label: "Indirect" }]}
                 />
+                {/* Settings → Features: hr.employeeCoverage (off: not shown, not saved) */}
+                {features.on("hr.employeeCoverage") && (
+                  <HrAppliesFields control={control} errors={errors} type={(lookups?.employeeTypes || []).find((t) => Number(t.id) === Number(watch("employeetypeId")))} />
+                )}
                 <TextField register={register} name="hireDate" label="Hire date" type="date" required error={errors.hireDate} />
                 <TextField register={register} name="dor" label="Date of regularization" type="date" error={errors.dor} />
               </div>

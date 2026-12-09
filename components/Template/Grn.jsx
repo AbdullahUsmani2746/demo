@@ -2,18 +2,74 @@ import axios from "axios";
 import { jsPDF } from "jspdf";
 import { format } from "date-fns";
 
-// Goods Receipt Note (GRN, tran_code 4) — the purchase document: what was
-// received, from whom, against which PO / vendor bill, and its value.
+// Goods notes — the quantity-only goods documents, one layout (no rate: they
+// are priced on the Invoicing screens):
+//   GRN (tran_code 4)              Goods Receipt Note — received from the vendor
+//   GRN Return (9)                 GRN Return Note — sent back to the vendor
+//   Dispatch Return (10)           Dispatch Return Note — received back from the customer
+// Each kind names its party and its own reference numbers (KINDS below).
+
+const idOf = (v) => (typeof v === "object" && v !== null ? v.tran_id || v.voucherId || v.id : v);
+
 export const generateGRNPDF = async (
   voucherId,
   session = null,
   currency,
   company
 ) => {
-  const id = typeof voucherId === "object" ? voucherId.tran_id || voucherId.voucherId || voucherId.id : voucherId;
-  const res = await axios.get(`/api/voucher/grn?id=${id}`);
-  const voucherData = res.data?.data?.[0] || {};
+  const res = await axios.get(`/api/voucher/grn?id=${idOf(voucherId)}`);
+  return drawGoodsNote(res.data?.data?.[0] || {}, session, company, 4);
+};
 
+/** GRN Return / Dispatch Return note. `voucher` = the /api/voucher/getById row, or its tran_id. */
+export const generateGoodsReturnPDF = async (
+  voucher,
+  session = null,
+  currency,
+  company
+) => {
+  let data = voucher;
+  if (!(data && typeof data === "object" && Array.isArray(data.transactions))) {
+    const res = await axios.get(`/api/voucher/getById?id=${idOf(voucher)}`);
+    data = res.data?.data || {};
+  }
+  return drawGoodsNote(data, session, company, Number(data.tran_code));
+};
+
+const KINDS = {
+  4: {
+    title: "GOODS RECEIPT NOTE",
+    party: "Vendor",
+    rows: (v, date, godown) => [
+      ["GRN No", v.grn_no, "Date", date],
+      ["PO No", v.po_no, "Godown", godown],
+      ["Vendor DC No", v.rmk3, "Vehicle No", v.rmk4],
+      ...(v.manual_no ? [["Manual GRN No", v.manual_no, null, null]] : []),
+    ],
+  },
+  9: {
+    title: "GRN RETURN NOTE",
+    party: "Vendor",
+    rows: (v, date, godown) => [
+      ["Return No", v.vr_no ?? v.tran_id, "Date", date],
+      ["Against GRN No", v.grn_no, "Godown", godown],
+      ["Return DC No", v.rmk2, "Vehicle No", v.rmk4],
+    ],
+  },
+  10: {
+    title: "DISPATCH RETURN NOTE",
+    party: "Customer",
+    rows: (v, date, godown) => [
+      ["Return No", v.vr_no ?? v.tran_id, "Date", date],
+      ["Dispatch No", v.dispatch_no, "Godown", godown],
+      ["SO No", v.so_no, "Vehicle No", v.rmk4],
+      ...(v.manual_no ? [["Manual GRN No", v.manual_no, null, null]] : []),
+    ],
+  },
+};
+
+function drawGoodsNote(voucherData, session, company, tranCode) {
+  const kind = KINDS[tranCode] || KINDS[4];
   const doc = new jsPDF({ unit: "mm", format: "a4" });
 
   const W = 210;
@@ -67,7 +123,7 @@ export const generateGRNPDF = async (
   doc.setFillColor(0, 0, 0);
   doc.rect(m, boxY, W - 2 * m, boxH, "F");
   doc.setFontSize(14);
-  doc.text("GOODS RECEIPT NOTE", centerX, boxY + boxH / 2 + 2, { align: "center" });
+  doc.text(kind.title, centerX, boxY + boxH / 2 + 2, { align: "center" });
 
   // ===== INFO TABLE =====
   const rowH = 7;
@@ -96,12 +152,7 @@ export const generateGRNPDF = async (
   const godownName = voucherData.godownDetails?.godown
     ? `${voucherData.godown} - ${voucherData.godownDetails.godown}`
     : voucherData.godown;
-  const rows = [
-    ["GRN No", voucherData.grn_no, "Date", formatDate(voucherData.dated)],
-    ["PO No", voucherData.po_no, "Godown", godownName],
-    ["Vendor DC No", voucherData.rmk3, "Vehicle No", voucherData.rmk4],
-    ...(voucherData.manual_no ? [["Manual GRN No", voucherData.manual_no, null, null]] : []),
-  ];
+  const rows = kind.rows(voucherData, formatDate(voucherData.dated), godownName);
   y = 37;
   for (const [l1, v1, l2, v2] of rows) {
     cell(leftX, y, l1, v1 != null ? String(v1) : "");
@@ -110,11 +161,11 @@ export const generateGRNPDF = async (
   }
   y += 3;
 
-  // VENDOR BOX
+  // PARTY BOX
   const vendorH = 14;
   doc.roundedRect(m, y, W - 2 * m, vendorH, 2.5, 2.5);
   doc.setFont("helvetica", "bold");
-  doc.text("Vendor :", m + 3, y + 5.5);
+  doc.text(`${kind.party} :`, m + 3, y + 5.5);
   doc.text("Address :", m + 3, y + 11);
   doc.setFont("helvetica", "normal");
   doc.text(fit(voucherData.acno?.acname || "", W - 2 * m - 30), m + 25, y + 5.5);
@@ -122,7 +173,7 @@ export const generateGRNPDF = async (
   y += vendorH + 4;
 
   // ===== LINES =====
-  // Quantity only: a GRN carries no rate — it is priced on Purchase Invoicing.
+  // Quantity only: no rate — priced on the Invoicing screens.
   const colW = [9, 83, 26, 22, 22, 28]; // = 190
   const headers = [
     "Sr#",
@@ -230,4 +281,4 @@ export const generateGRNPDF = async (
   doc.text(`Printed by ${printedBy} on ${printedOn}`, m, footY + 8);
 
   return doc;
-};
+}

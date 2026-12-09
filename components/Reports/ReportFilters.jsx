@@ -580,12 +580,15 @@ export function ReportFilterPanel({
   const labelOf = (f) => filterLabelOf(f, draft);
   const canClear = (f) => !f.locked && !f.required && !isEmptyFilterValue(draft[f.name]);
 
+  // `disabledUntil: "<filter>"` — the field stays off until that filter has a value.
+  const waiting = (f) => !!f.disabledUntil && isEmptyFilterValue(draft[f.disabledUntil]);
+
   const renderControl = (f) => {
     const label = labelOf(f);
     const value = draft[f.name];
     if (f.type === "date") {
       return (
-        <DateInput value={typeof value === "string" ? value : value instanceof Date ? toDmy(value) : ""} disabled={!!f.locked} ariaLabel={label} onCommit={(v) => setValue(f.name, v)} />
+        <DateInput value={typeof value === "string" ? value : value instanceof Date ? toDmy(value) : ""} disabled={!!f.locked || waiting(f)} ariaLabel={label} onCommit={(v) => setValue(f.name, v)} />
       );
     }
     if (f.type === "select") {
@@ -653,7 +656,8 @@ export function ReportFilterPanel({
 
   const presets = useMemo(() => (open ? presetRanges() : []), [open]);
   const renderRange = ({ from, to }, i) => {
-    const locked = from.locked || to.locked;
+    const off = waiting(from) || waiting(to);
+    const locked = from.locked || to.locked || off;
     const clearable = !locked && !from.required && !to.required && (!isEmptyFilterValue(draft[from.name]) || !isEmptyFilterValue(draft[to.name]));
     const fv = draft[from.name] instanceof Date ? toDmy(draft[from.name]) : draft[from.name] || "";
     const tv = draft[to.name] instanceof Date ? toDmy(draft[to.name]) : draft[to.name] || "";
@@ -671,9 +675,9 @@ export function ReportFilterPanel({
           onClear={() => update((d) => ({ ...d, [from.name]: "", [to.name]: "" }))}
         >
           <div data-filter-field={to.name} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
-            <DateInput value={fv} disabled={!!from.locked} ariaLabel={fromLabel} onCommit={(v) => setValue(from.name, v)} />
+            <DateInput value={fv} disabled={!!from.locked || off} ariaLabel={fromLabel} onCommit={(v) => setValue(from.name, v)} />
             <span className="text-xs text-muted-foreground">–</span>
-            <DateInput value={tv} disabled={!!to.locked} ariaLabel={toLabel} onCommit={(v) => setValue(to.name, v)} />
+            <DateInput value={tv} disabled={!!to.locked || off} ariaLabel={toLabel} onCommit={(v) => setValue(to.name, v)} />
           </div>
         </FieldShell>
         {i === 0 && !locked && (

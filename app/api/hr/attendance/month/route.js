@@ -13,12 +13,14 @@ import { hrRoute } from "@/lib/hr/route";
 import { employeeLite, loadContext, resolveDay, shiftLite, summaryShift } from "@/lib/hr/attendance/sheet";
 import { monthSummary } from "@/lib/hr/attendance/rules";
 import { eachDay, hmOf, monthRange, todayKey, weekdayOf } from "@/lib/hr/time";
+import { coveredWhere } from "@/lib/hr/coverage";
 
 export const GET = hrRoute([HR_PERMS.view, HR_PERMS.mark, HR_PERMS.approve], async (req, { session }) => {
   const sp = new URL(req.url).searchParams;
   const today = todayKey();
   const range = monthRange(sp.get("month")) ?? monthRange(today.slice(0, 7));
-  const ctx = await loadContext({ employeeWhere: await employeeFilter(session, sp), ...range });
+  // Only people attendance applies to (lib/hr/coverage.js)
+  const ctx = await loadContext({ employeeWhere: { AND: [await employeeFilter(session, sp), await coveredWhere("attendance")] }, ...range });
   const days = eachDay(range.from, range.to);
 
   const rows = ctx.employees.map((emp) => {

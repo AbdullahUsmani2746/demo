@@ -122,8 +122,10 @@ export const PUT = guard("materialInput.create", async (request, { params }) => 
       const setup = await getProductionSetup();
       const { outputsByPlan } = await loadLines([planId]);
       const storedOutputs = effectiveOutputs(currentPlan, outputsByPlan.get(planId), setup);
+      // Settings → Features: issuance qty may be 0 or minus
+      const allowAnyIssueQty = await feature('production.issueQtyAnySign');
       if (currentPlan.status === 'Posted') {
-        const errors = validateOrder(order);
+        const errors = validateOrder(order, { allowAnyIssueQty });
         if (errors.length) return NextResponse.json({ error: errors.join('; ') }, { status: 422 });
         if (order.outputs.length !== storedOutputs.length || order.outputs.some((output, index) => {
           const stored = storedOutputs[index];
@@ -175,7 +177,7 @@ export const PUT = guard("materialInput.create", async (request, { params }) => 
         });
         return NextResponse.json({ ...updated, outputs: order.outputs }, { status: 200 });
       }
-      const errors = validateOrder(order);
+      const errors = validateOrder(order, { allowAnyIssueQty });
       if (errors.length) return NextResponse.json({ error: errors.join('; ') }, { status: 422 });
       // Settings → Features: no more production items than the order had (one
       // when several are off) / a BOM on every new or changed production item.

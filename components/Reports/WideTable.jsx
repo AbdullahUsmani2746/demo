@@ -199,7 +199,8 @@ const WideTable = forwardRef(function WideTable(
   const [folded, setFolded] = useState(() => new Set());
   const [off, setOff] = useState(() => new Set());
   const [hideEmpty, setHideEmpty] = useState(true);
-  const [groupRows, setGroupRows] = useState(true);
+  // Ticked unless the report's layout says startUngrouped (layout.js)
+  const [groupRows, setGroupRows] = useState(() => !model?.groupRows?.startUngrouped);
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [sort, setSort] = useState(null); // { key, dir: -1 | 1 }
   const [hiddenCols, setHiddenCols] = useState(() => new Set()); // header ▾ → Hide

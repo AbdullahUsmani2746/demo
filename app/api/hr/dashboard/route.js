@@ -20,6 +20,7 @@ import { REQUEST_STATUS } from "@/lib/approvals/rules";
 import { addMonths, outstandingOf } from "@/lib/hr/loans/schedule";
 import { monthLabel } from "@/lib/hr/payroll/post";
 import { addDays, dayKeyOfDb, dbDay, eachDay, monthRange, todayKey } from "@/lib/hr/time";
+import { coveredWhere } from "@/lib/hr/coverage";
 
 
 /** Days from `today` to the next yearly recurrence of a date (0 = today). */
@@ -79,7 +80,7 @@ export const GET = hrRoute(HR_TEAM_PERMS, async (req, { session }) => {
   if (rights.view) {
     tasks.push(
       (async () => {
-        const ctx = await loadContext({ employeeWhere: scope, from: mRange.from, to: today });
+        const ctx = await loadContext({ employeeWhere: { AND: [scope, await coveredWhere("attendance")] }, from: mRange.from, to: today });
         const counts = Object.fromEntries(Object.keys(STATUS).map((k) => [k, 0]));
         const late = [];
         const away = [];

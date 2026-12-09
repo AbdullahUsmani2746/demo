@@ -390,10 +390,6 @@ const ReportViewer = ({ reportType }) => {
   const [showDrillDownModal, setShowDrillDownModal] = useState(false);
   const [drillDownRow, setDrillDownRow] = useState(null);
   const [drillDownFilters, setDrillDownFilters] = useState({});
-  const [showProcessOrderModal, setShowProcessOrderModal] = useState(false);
-  const [processOrderLoading, setProcessOrderLoading] = useState(false);
-  const [processOrderExporting, setProcessOrderExporting] = useState(false);
-  const [selectedProcessOrderBlock, setSelectedProcessOrderBlock] = useState(null);
 
   // TanStack Query for godowns
   const { data: godowns } = useQuery({
@@ -1116,89 +1112,7 @@ const ReportViewer = ({ reportType }) => {
     }));
   };
 
-  const getProcessOrderQuery = () => {
-    const params = new URLSearchParams();
-    const dateFrom = serializeFilterDate(filters.dateFrom);
-    const dateTo = serializeFilterDate(filters.dateTo);
-    if (dateFrom) params.set("dateFrom", dateFrom);
-    if (dateTo) params.set("dateTo", dateTo);
-    return params;
-  };
-
-  const fetchProcessOrderDetails = async (processOrderId) => {
-    setShowProcessOrderModal(true);
-    setProcessOrderLoading(true);
-    try {
-      const params = getProcessOrderQuery();
-      const response = await fetch(
-        `/api/reports/processOrderReconciliation/${processOrderId}?${params.toString()}`,
-      );
-      if (!response.ok) {
-        throw new Error("Failed to fetch process order details");
-      }
-      const result = await response.json();
-      setSelectedProcessOrderBlock(result.processOrder || null);
-    } catch (err) {
-      console.error(err);
-      setSelectedProcessOrderBlock(null);
-      alert("Failed to load process order details.");
-    } finally {
-      setProcessOrderLoading(false);
-    }
-  };
-
-  const exportSingleProcessOrder = async (type) => {
-    if (!selectedProcessOrderBlock) return;
-    const processOrderId = selectedProcessOrderBlock.processOrder || "123";
-    setProcessOrderExporting(true);
-    try {
-      const params = getProcessOrderQuery();
-      const endpoint =
-        type === "pdf"
-          ? `/api/reports/processOrderReconciliation/${processOrderId}/pdf`
-          : `/api/reports/processOrderReconciliation/${processOrderId}/excel`;
-
-      const response = await fetch(`${endpoint}?${params.toString()}`, {
-        method: "GET",
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to export process order ${type.toUpperCase()}`);
-      }
-
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-
-      if (type === "pdf") {
-        setPreviewPdfUrl(url);
-        setPreviewTitle(`Process Order - ${processOrderId === "123" ? "Unassigned" : processOrderId}`);
-        setCurrentFileName(`Process_Order_${processOrderId === "123" ? "Unassigned" : processOrderId}.pdf`);
-        setCurrentDoc(null);
-        setIsPreviewOpen(true);
-      } else {
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `Process_Order_${processOrderId === "123" ? "Unassigned" : processOrderId}.xlsx`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        // window.URL.revokeObjectURL(url); // Don't revoke immediately if we might need it, but for excel it's fine
-      }
-    } catch (err) {
-      console.error(err);
-      alert(`Failed to export ${type.toUpperCase()}.`);
-    } finally {
-      setProcessOrderExporting(false);
-    }
-  };
-
   const handleRowClick = (row) => {
-    if (reportType === "processOrderReconciliation") {
-      const processOrderId = row?.process_order_no || "123";
-      fetchProcessOrderDetails(processOrderId);
-      return;
-    }
-
     if (config.detailColumns) {
       setSelectedRecord(row);
       setDetailRow(row.transactions || row.orderDetails || row.materials || []);
@@ -3825,8 +3739,8 @@ const ReportViewer = ({ reportType }) => {
   // ── Wide report layout + drill trail (CLAUDE.md rule 15) ─────────────────
   // Every report renders through WideTable — grouped documents and sections
   // too (layout.groupRows), the QC reports (their attempts open in the Record
-  // Details sheet) and Process Order Reconciliation (its row opens its own
-  // reconciliation window, which keeps its own PDF / Excel).
+  // Details sheet) and Process Order Reconciliation (its lines are in the
+  // report; its PDF export keeps the reconciliation format).
   const isMobile = useIsMobile();
   const wideRef = useRef(null);
   const isWideMode = !!config;
@@ -3960,10 +3874,6 @@ const ReportViewer = ({ reportType }) => {
   // Ways deeper from one row — row panel buttons and the row action icons.
   const wideActionsFor = (row) => {
     const out = [];
-    // Process Order Reconciliation: the order's own reconciliation window.
-    if (reportType === "processOrderReconciliation" && row?.process_order_no) {
-      out.push({ key: "por", label: "Open reconciliation", kind: "lines", primary: true, onClick: () => handleRowClick(row) });
-    }
     (Array.isArray(config?.drill) ? config.drill : []).forEach((d, i) => {
       try {
         if (d.when && !d.when(row, filters)) return;
@@ -5031,7 +4941,7 @@ const ReportViewer = ({ reportType }) => {
                           <TableRow
                             key={index}
                             className={`transition-colors duration-100 ${
-                              config.detailColumns || reportType === "processOrderReconciliation"
+                              config.detailColumns
                                 ? "cursor-pointer"
                                 : ""
                             } ${index % 2 === 0 ? "bg-white hover:bg-primary/5" : "bg-slate-50/70 hover:bg-primary/5"}`}
@@ -5190,167 +5100,6 @@ const ReportViewer = ({ reportType }) => {
             )}
           </CardContent>
         </Card>
-
-        <Dialog
-          open={showProcessOrderModal}
-          onOpenChange={(open) => {
-            setShowProcessOrderModal(open);
-            if (!open) setSelectedProcessOrderBlock(null);
-          }}
-        >
-          <DialogContent className="max-w-5xl p-0 overflow-hidden">
-            <DialogHeader className="px-6 py-4 bg-primary text-white">
-              <DialogTitle className="text-xl font-bold">
-                Process Order{" "}
-                {selectedProcessOrderBlock?.processOrder || "Details"}
-              </DialogTitle>
-            </DialogHeader>
-
-            <div className="p-6 space-y-4 bg-white max-h-[75vh] overflow-y-auto">
-              {processOrderLoading ? (
-                <div className="py-12 text-center text-slate-600">
-                  Loading process order details...
-                </div>
-              ) : !selectedProcessOrderBlock ? (
-                <div className="py-12 text-center text-slate-600">
-                  No process order data found for selected filters.
-                </div>
-              ) : (
-                <div className="border border-slate-300 rounded-md overflow-hidden">
-                  <div className="bg-slate-200 px-3 py-2 flex justify-between text-sm font-bold">
-                    <span>
-                      Process Order {selectedProcessOrderBlock.processOrder}
-                    </span>
-                    <span>
-                      Date{" "}
-                      {selectedProcessOrderBlock.date
-                        ? format(
-                          new Date(selectedProcessOrderBlock.date),
-                          "dd-MMM-yy",
-                        ).toUpperCase()
-                        : ""}
-                    </span>
-                  </div>
-
-                  <table className="w-full text-sm">
-                    <thead className="bg-slate-100">
-                      <tr>
-                        <th className="text-center border px-2 py-1">MM#</th>
-                        <th className="text-left border px-2 py-1">
-                          Material Description
-                        </th>
-                        <th className="text-left border px-2 py-1">
-                          Ink Code
-                        </th>
-                        <th className="text-left border px-2 py-1">
-                          Batch No
-                        </th>
-                        <th className="text-right border px-2 py-1">
-                          Qty Issued
-                        </th>
-                        <th className="text-right border px-2 py-1">
-                          Qty Produced
-                        </th>
-                        <th className="text-right border px-2 py-1">Variance</th>
-                        <th className="text-right border px-2 py-1">Var %</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selectedProcessOrderBlock.items.map((item, idx) => (
-                        <tr key={`${item.mm}-${idx}`}>
-                          <td className="border px-2 py-1 text-center">
-                            {item.mm}
-                          </td>
-                          <td className="border px-2 py-1">
-                            {item.materialDescription}
-                          </td>
-                          <td className="border px-2 py-1">
-                            {item.code}
-                          </td>
-                          <td className="border px-2 py-1">
-                            {item.batch_no}
-                          </td>
-                          <td className="border px-2 py-1 text-right">
-                            {Number((item.issuance).toFixed(2)) || ""}
-                          </td>
-                          <td className="border px-2 py-1 text-right">
-                            {Number((item.production).toFixed(2)) || ""}
-                          </td>
-                          <td className="border px-2 py-1 text-right">
-                            {Number((item.variance).toFixed(2)) || ""}
-                          </td>
-                          <td className="border px-2 py-1 text-right">
-                            {item.var_percent ? Number(item.var_percent).toFixed(2) + "%" : ""}
-                          </td>
-                        </tr>
-                      ))}
-                      <tr className="bg-slate-100 font-bold">
-                        <td className="border px-2 py-1 text-center"></td>
-                        <td className="border px-2 py-1 text-right">
-                          Process Order Total:
-                        </td>
-                        <td className="border px-2 py-1"></td>
-                        <td className="border px-2 py-1"></td>
-                        <td className="border px-2 py-1 text-right">
-                          {Number(
-                            selectedProcessOrderBlock.totals?.issuance || 0,
-                          ).toFixed(2)}
-                        </td>
-                        <td className="border px-2 py-1 text-right">
-                          {Number(
-                            selectedProcessOrderBlock.totals?.production || 0,
-                          ).toFixed(2)}
-                        </td>
-                        <td className="border px-2 py-1 text-right">
-                          {Number(
-                            selectedProcessOrderBlock.totals?.variance || 0,
-                          ).toFixed(2)}
-                        </td>
-                        <td className="border px-2 py-1 text-right">
-                          {Number(
-                            selectedProcessOrderBlock.totals?.issuance > 0
-                              ? (selectedProcessOrderBlock.totals.variance / selectedProcessOrderBlock.totals.issuance) * 100
-                              : 0
-                          ).toFixed(2) + "%"}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2">
-                <Button
-                  onClick={() => exportSingleProcessOrder("pdf")}
-                  disabled={
-                    processOrderLoading ||
-                    processOrderExporting ||
-                    !selectedProcessOrderBlock
-                  }
-                >
-                  Export PDF
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => exportSingleProcessOrder("excel")}
-                  disabled={
-                    processOrderLoading ||
-                    processOrderExporting ||
-                    !selectedProcessOrderBlock
-                  }
-                >
-                  Export Excel
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => setShowProcessOrderModal(false)}
-                >
-                  Close
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
 
         {/* "Show lines" / Record Details — right sheet (bottom on phones),
             prev / next through the report's rows, Excel of the lines. */}

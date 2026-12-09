@@ -24,6 +24,7 @@ import { SOURCES, STATUS } from "@/lib/hr/attendance/rules";
 import { createHrRequest, openHrRequests } from "@/lib/hr/approvals";
 import { addDays, dayKeyOf, dayKeyOfDb, dbDay, hmOf, isDayKey, todayKey } from "@/lib/hr/time";
 import { ForbiddenError } from "@/lib/auth/permissions";
+import { coveredWhere } from "@/lib/hr/coverage";
 
 const DOC = "hrAttendance";
 
@@ -40,7 +41,8 @@ export const GET = hrRoute([HR_PERMS.view, HR_PERMS.mark, HR_PERMS.approve], asy
   const sp = new URL(req.url).searchParams;
   const today = todayKey();
   const date = isDayKey(sp.get("date")) ? sp.get("date") : today;
-  const ctx = await loadContext({ employeeWhere: await employeeFilter(session, sp), from: date, to: date });
+  // Only people attendance applies to (lib/hr/coverage.js)
+  const ctx = await loadContext({ employeeWhere: { AND: [await employeeFilter(session, sp), await coveredWhere("attendance")] }, from: date, to: date });
   const waiting = await waitingKeys();
 
   const counts = Object.fromEntries(Object.keys(STATUS).map((k) => [k, 0]));

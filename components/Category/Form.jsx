@@ -63,11 +63,14 @@ import AccountPosition from "./AccountPosition";
 
 // An account picker (party, cash / bank, ledger account) — gets the
 // AccountPosition line under it.
+// A field may opt out with `noBalance: true` (a record-only account, e.g.
+// Material Consumption's "Used For", where a balance means nothing).
 const isAccountField = (field) =>
-  ["pycd", "party_code", "acno"].includes(field?.formName || field?.name) ||
-  /accounts/i.test(String(field?.options || ""));
+  !field?.noBalance && (
+    ["pycd", "party_code", "acno"].includes(field?.formName || field?.name) ||
+    /accounts/i.test(String(field?.options || "")));
 import { useSession } from "next-auth/react";
-import { generateGRNPDF } from "../Template/Grn";
+import { generateGoodsReturnPDF, generateGRNPDF } from "../Template/Grn";
 import { generateDispatchNotePDF } from "../Template/Dispatch";
 import { createPortal } from "react-dom";
 import { generatePurchaseOrderPDF } from "../Template/PurchaseOrderNew";
@@ -531,6 +534,10 @@ const PrintPreviewModal = ({
         );
         pdfBlob = doc.output("blob");
       } 
+      else if (type === "grnReturn" || type === "saleReturn" || type === "dispatchReturn") {
+        doc = await generateGoodsReturnPDF(printData.voucherId, session, currency, company);
+        pdfBlob = doc.output("blob");
+      }
       else if (type === "dispatch" || type === "dispatchEdit") {
         doc = await generateDeliveryNotePDF(
           printData.voucherId,
