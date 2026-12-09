@@ -37,7 +37,7 @@ import { applyReportScope, ScopeChoiceRequired } from "@/lib/auth/reportScope";
 import { scopedSalesPersons } from "@/lib/auth/salesScope";
 import { buildLedgerRows, ledgerDrCr, wantsLedgerDetail } from "@/lib/reports/ledgerDetail";
 import { attachItemInfo } from "@/lib/reports/itemInfo";
-import { expandItemRows, mergeVoucherLines } from "@/lib/reports/accountLedgerSummary";
+import { expandItemRows, fillParentNarrations, mergeVoucherLines } from "@/lib/reports/accountLedgerSummary";
 import { withSubAccounts, summariseBySubAccount } from "@/lib/reports/subAccountLedger";
 import { feature } from "@/lib/features/server";
 import { getPriorMonthReturns } from "@/lib/costing/saleReturnCost";
@@ -1177,7 +1177,8 @@ export async function GET(request, { params }) {
         // line, as the Account Ledger's Detailed view. The summary is taken
         // before the item rows are added — they carry no balance.
         const lines = await getAccountLedger(filters);
-        const base = wantsLedgerDetail(filters) ? lines : mergeVoucherLines(lines);
+        // Narration: an "Auto Entry" / empty line takes its voucher's (fillParentNarrations)
+        const base = await fillParentNarrations(wantsLedgerDetail(filters) ? lines : mergeVoucherLines(lines));
         summary = calculateAccountLedgerSummary(base);
         data = await expandItemRows(base);
         break;
