@@ -700,6 +700,113 @@ const QC_SHEET_DRILL = [
 ];
 
 export const REPORT_CONFIG = {
+  // -- AI Usage (feature ai.assistant) ------------------------------------------
+  // Every answer of the AI assistant: who asked, route, model, tokens, cost (USD
+  // from the model's prices on Admin → AI), time, grounding check, thumbs — or
+  // totals by user / model / route (lib/reports/aiUsage.js). Its own right
+  // ai.usage.view (config.permission), not report.aiUsage.view.
+  aiUsage: {
+    title: "AI Usage",
+    description: "Questions answered by the AI assistant: who asked, which route and model, tokens, cost (USD), time taken, whether the figures were verified and the feedback",
+    apiEndpoint: "/api/reports/aiUsage",
+    permission: "ai.usage.view",
+    showSummary: true,
+    filters: [
+      { name: "dateFrom", label: "From Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth(), 1) },
+      { name: "dateTo", label: "To Date", type: "date", required: true, default: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0) },
+      {
+        name: "view",
+        label: "Show",
+        type: "select",
+        options: [
+          { value: "detail", label: "Each answer" },
+          { value: "user", label: "By user" },
+          { value: "model", label: "By model" },
+          { value: "route", label: "By route" },
+        ],
+        default: { value: "detail", label: "Each answer" },
+      },
+    ],
+    columns: [
+      { field: "dated", headerName: "Date", width: 18, type: "date" },
+      { field: "user_name", headerName: "User", width: 22 },
+      { field: "route_code", headerName: "Route", width: 12 },
+      { field: "model_label", headerName: "Model", width: 18 },
+      { field: "provider", headerName: "Provider", width: 16 },
+      { field: "question", headerName: "Question", width: 50 },
+      { field: "tools", headerName: "Tools used", width: 24 },
+      { field: "tokens_in", headerName: "Tokens In", width: 12, type: "number", showTotal: true },
+      { field: "tokens_out", headerName: "Tokens Out", width: 12, type: "number", showTotal: true },
+      { field: "tokens_cached", headerName: "Cached In", width: 12, type: "number", showTotal: true },
+      { field: "cost", headerName: "Cost (USD)", width: 12, type: "number", showTotal: true },
+      { field: "latency_s", headerName: "Seconds", width: 10, type: "number" },
+      { field: "verified", headerName: "Figures verified", width: 12 },
+      { field: "rating", headerName: "Feedback", width: 10 },
+      { field: "error", headerName: "Error", width: 30 },
+    ],
+    getColumns: (filters) => {
+      const view = (filters?.view && typeof filters.view === "object" ? filters.view.value : filters?.view) || "detail";
+      if (view === "detail") return REPORT_CONFIG.aiUsage.columns;
+      const name = { user: "User", model: "Model", route: "Route" }[view] || "Name";
+      return [
+        { field: "name", headerName: name, width: 26 },
+        { field: "answers", headerName: "Answers", width: 10, type: "number", showTotal: true },
+        { field: "tokens_in", headerName: "Tokens In", width: 12, type: "number", showTotal: true },
+        { field: "tokens_out", headerName: "Tokens Out", width: 12, type: "number", showTotal: true },
+        { field: "tokens_cached", headerName: "Cached In", width: 12, type: "number", showTotal: true },
+        { field: "cost", headerName: "Cost (USD)", width: 12, type: "number", showTotal: true },
+        { field: "avg_latency_s", headerName: "Avg Seconds", width: 10, type: "number" },
+        { field: "unverified", headerName: "Unverified", width: 10, type: "number", showTotal: true },
+        { field: "failed", headerName: "Failed", width: 10, type: "number", showTotal: true },
+        { field: "thumbs_up", headerName: "Good", width: 8, type: "number", showTotal: true },
+        { field: "thumbs_down", headerName: "Bad", width: 8, type: "number", showTotal: true },
+      ];
+    },
+    layout: (filters) => {
+      const view = (filters?.view && typeof filters.view === "object" ? filters.view.value : filters?.view) || "detail";
+      if (view !== "detail") {
+        return {
+          pinned: ["name"],
+          groups: [
+            { id: "tokens", label: "Tokens", fields: ["tokens_in", "tokens_out", "tokens_cached"], foldTo: "tokens_in" },
+            { id: "quality", label: "Quality", fields: ["unverified", "failed", "thumbs_up", "thumbs_down"], foldTo: "unverified" },
+          ],
+          card: { title: "name", figures: ["answers", "cost", "tokens_in", "unverified"] },
+        };
+      }
+      return {
+        pinned: ["dated", "user_name"],
+        groups: [
+          { id: "who", label: "Answered by", fields: ["route_code", "model_label", "provider", "tools"], foldTo: "model_label" },
+          { id: "tokens", label: "Tokens", fields: ["tokens_in", "tokens_out", "tokens_cached"], foldTo: "tokens_in" },
+          { id: "spend", label: "Cost", fields: ["cost", "latency_s"], foldTo: "cost" },
+          { id: "quality", label: "Quality", fields: ["verified", "rating", "error"], foldTo: "verified" },
+        ],
+        views: [
+          { id: "all", label: "Everything" },
+          { id: "cost", label: "Cost", fields: ["dated", "user_name", "model_label", "tokens_in", "tokens_out", "tokens_cached", "cost"] },
+          { id: "quality", label: "Quality", fields: ["dated", "user_name", "question", "model_label", "verified", "rating", "error"] },
+        ],
+        defaultView: "all",
+        card: { title: "question", subtitle: "user_name", figures: ["cost", "tokens_in", "tokens_out", "latency_s"] },
+      };
+    },
+    // Totals by user / model / route open the answers of the same period.
+    drill: [
+      {
+        label: "Open each answer of this period",
+        when: (row) => row.answers != null,
+        href: (row, filters) => reportHref("aiUsage", { dateFrom: filters.dateFrom, dateTo: filters.dateTo, view: "detail" }),
+      },
+    ],
+    summaryFields: [
+      { field: "answers", label: "Answers", type: "number" },
+      { field: "totalCost", label: "Cost (USD)", type: "number" },
+      { field: "tokensIn", label: "Tokens In", type: "number" },
+      { field: "tokensOut", label: "Tokens Out", type: "number" },
+      { field: "tokensCached", label: "Cached In", type: "number" },
+    ],
+  },
   purchase: {
     // PDF (current view): every column on one page width — font shrinks,
     // long text wraps; never split into column parts (wideExport.js).

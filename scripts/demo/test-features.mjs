@@ -12,6 +12,7 @@ import { runSalesDispatch } from "./features/salesDispatch.mjs";
 import { runPlanLab } from "./features/planLab.mjs";
 import { runAccountingPort } from "./features/accounting.mjs";
 import { runCostingPort } from "./features/costing.mjs";
+import { runAiAssistant } from "./features/aiAssistant.mjs";
 const prisma = new PrismaClient();
 const BASE = process.argv.includes("--base") ? process.argv[process.argv.indexOf("--base") + 1] : (process.env.DEMO_BASE_URL || "http://localhost:3000");
 
@@ -217,6 +218,9 @@ try {
 
   // Ported from Accounting: costing method, semi-finished CC, reconciliation screens (scripts/demo/features/costing.mjs)
   await runCostingPort({ admin, viewer, set, check, prisma });
+
+  // AI assistant: refused while off; Admin → AI, status, no-key behaviour (scripts/demo/features/aiAssistant.mjs)
+  await runAiAssistant({ admin, viewer, set, check });
 
   // 9. Audit trail in words (always on) + Sale Order line edit stamps
   {

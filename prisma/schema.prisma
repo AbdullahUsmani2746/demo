@@ -3814,3 +3814,144 @@ model HrLetter {
   @@index([kind])
   @@map("hr_letters")
 }
+
+// ── AI assistant (lib/ai/*, prisma/sql/2026-12-09_ai_assistant.sql) ─────────
+// Providers / models / routes / budgets are data edited on Admin → AI. API
+// keys are never stored: api_key_env names the environment variable.
+model AiProvider {
+  id          Int       @id @default(autoincrement())
+  code        String    @unique @db.VarChar(40)
+  name        String    @db.VarChar(100)
+  kind        String    @default("anthropic") @db.VarChar(30) // anthropic | openai_compatible
+  base_url    String?
+  api_key_env String    @db.VarChar(80)
+  is_active   Boolean   @default(true)
+  created_at  DateTime  @default(now()) @db.Timestamp(3)
+  updated_at  DateTime  @default(now()) @updatedAt @db.Timestamp(3)
+  models      AiModel[]
+
+  @@map("ai_providers")
+}
+
+model AiModel {
+  id                      Int        @id @default(autoincrement())
+  provider_id             Int
+  model_id                String     @db.VarChar(120)
+  label                   String     @db.VarChar(100)
+  tier                    String     @default("standard") @db.VarChar(20) // basic | standard | advanced
+  input_cost_per_m        Decimal    @default(0) @db.Decimal(12, 4)
+  output_cost_per_m       Decimal    @default(0) @db.Decimal(12, 4)
+  cached_input_cost_per_m Decimal    @default(0) @db.Decimal(12, 4)
+  max_output_tokens       Int        @default(4096)
+  context_tokens          Int?
+  supports_tools          Boolean    @default(true)
+  supports_vision         Boolean    @default(false)
+  effort                  String?    @db.VarChar(20)
+  is_active               Boolean    @default(true)
+  sort_order              Int        @default(0)
+  created_at              DateTime   @default(now()) @db.Timestamp(3)
+  updated_at              DateTime   @default(now()) @updatedAt @db.Timestamp(3)
+  provider                AiProvider @relation(fields: [provider_id], references: [id], onDelete: Restrict)
+
+  @@unique([provider_id, model_id])
+  @@map("ai_models")
+}
+
+model AiRoute {
+  id              Int      @id @default(autoincrement())
+  code            String   @unique @db.VarChar(40)
+  label           String   @db.VarChar(100)
+  description     String   @default("")
+  keywords        String[] @default([])
+  priority        Int      @default(100)
+  model_ids       Int[]    @default([])
+  max_tool_rounds Int      @default(6)
+  is_active       Boolean  @default(true)
+  created_at      DateTime @default(now()) @db.Timestamp(3)
+  updated_at      DateTime @default(now()) @updatedAt @db.Timestamp(3)
+
+  @@map("ai_routes")
+}
+
+model AiBudget {
+  id            Int      @id @default(autoincrement())
+  scope         String   @db.VarChar(10) // company | role | user
+  scope_value   String?  @db.VarChar(100)
+  monthly_limit Decimal? @db.Decimal(12, 2) // USD per calendar month
+  max_tier      String?  @db.VarChar(20)
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now()) @db.Timestamp(3)
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamp(3)
+
+  @@index([scope, scope_value], map: "ai_budgets_scope_idx")
+  @@map("ai_budgets")
+}
+
+model AiConversation {
+  id         Int         @id @default(autoincrement())
+  user_id    String      @db.VarChar(50)
+  title      String      @default("New chat") @db.VarChar(200)
+  page       String?     @db.VarChar(300)
+  archived   Boolean     @default(false)
+  created_at DateTime    @default(now()) @db.Timestamp(3)
+  updated_at DateTime    @default(now()) @updatedAt @db.Timestamp(3)
+  messages   AiMessage[]
+
+  @@index([user_id, updated_at(sort: Desc)], map: "ai_conversations_user_idx")
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id              Int            @id @default(autoincrement())
+  conversation_id Int
+  user_id         String         @db.VarChar(50)
+  role            String         @db.VarChar(20) // user | assistant
+  content         Json           @default("{}")
+  route_code      String?        @db.VarChar(40)
+  model_row_id    Int?
+  tokens_in       Int            @default(0)
+  tokens_out      Int            @default(0)
+  tokens_cached   Int            @default(0)
+  cost            Decimal        @default(0) @db.Decimal(14, 6)
+  latency_ms      Int?
+  tool_calls      Json?
+  sources         Json?
+  verified        Boolean?
+  error           String?
+  created_at      DateTime       @default(now()) @db.Timestamp(3)
+  conversation    AiConversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  feedback        AiFeedback[]
+
+  @@index([conversation_id, id], map: "ai_messages_conversation_idx")
+  @@index([user_id, created_at], map: "ai_messages_user_created_idx")
+  @@index([created_at], map: "ai_messages_created_idx")
+  @@map("ai_messages")
+}
+
+model AiFeedback {
+  id         Int       @id @default(autoincrement())
+  message_id Int
+  user_id    String    @db.VarChar(50)
+  rating     Int       @db.SmallInt
+  comment    String?
+  created_at DateTime  @default(now()) @db.Timestamp(3)
+  message    AiMessage @relation(fields: [message_id], references: [id], onDelete: Cascade)
+
+  @@unique([message_id, user_id])
+  @@map("ai_feedback")
+}
+
+model AiDoc {
+  id         Int                      @id @default(autoincrement())
+  source     String                   @db.VarChar(200)
+  title      String                   @db.VarChar(300)
+  section    String                   @default("") @db.VarChar(300)
+  body       String
+  // generated by the database (title + section + body); searched with raw SQL
+  tsv        Unsupported("tsvector")?
+  created_at DateTime                 @default(now()) @db.Timestamp(3)
+
+  @@index([tsv], map: "ai_docs_tsv_idx", type: Gin)
+  @@index([source], map: "ai_docs_source_idx")
+  @@map("ai_docs")
+}

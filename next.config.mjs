@@ -13,6 +13,11 @@ const nextConfig = {
   // web-push (phone notifications, lib/notifications/push.js) uses https /
   // crypto — kept as a runtime require() too.
   serverExternalPackages: ["node-cron", "zkteco-js", "web-push"],
+  // The AI assistant's help index is rebuilt from the user guide files
+  // (lib/ai/docs.js) — ship them with the standalone server.
+  outputFileTracingIncludes: {
+    "/api/ai/admin/docs/reindex": ["./docs/user-guide/**/*"],
+  },
   env: {
     WOOCOMMERCE_URL: process.env.WOOCOMMERCE_URL,
     WOOCOMMERCE_CONSUMER_KEY: process.env.WOOCOMMERCE_CONSUMER_KEY,

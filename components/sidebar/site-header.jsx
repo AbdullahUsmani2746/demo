@@ -36,6 +36,7 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { useCompany } from "@/context/CompanyContext";
 import NotificationBell from "../Notifications/NotificationBell";
 import ApprovalsButton from "@/components/approvals/ApprovalsButton";
+import AssistantPanel from "@/components/ai/AssistantPanel";
 import QuickLinkMenuItems from "@/components/sidebar/QuickLinkMenuItems";
 import { OffBooksButton, OffBooksProvider } from "@/components/sidebar/OffBooksSwitch";
 import { accountLinks, initialsOf } from "@/components/sidebar/nav-user";
@@ -287,6 +288,8 @@ export function SiteHeader({ employeeId, role }) {
             {/* Approvals inbox — only for people who decide something */}
             <ApprovalsButton />
             <NotificationBell session={session} />
+            {/* AI assistant: floating button + Ctrl+J (feature ai.assistant, right ai.chat) */}
+            <AssistantPanel />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
