@@ -14,6 +14,8 @@
     DialogTitle,
   } from "@/components/ui/dialog";
 import { VOUCHER_CONFIG } from "./constants";
+import ScanBillButton from "@/components/ai/ScanBillButton";
+import { AI_DRAFT_EVENT, AI_DRAFT_PARAM } from "@/lib/ai/drafts/openClient";
 
   export default function VoucherModal({ type, category, mode, editModes = false, onCloseEdit, existingData={}, onSuccess, initialOriginalData = null }) {
     
@@ -85,14 +87,32 @@ import { VOUCHER_CONFIG } from "./constants";
 
   // ?approvalRequest=<id>: "Edit" on a held request (Approvals → My requests)
   // put its form state into this form's draft — open the form so it loads.
+  // ?aiDraft=<id>: an AI draft (bill scan / chat, lib/ai/drafts/openClient.js)
+  // was put into this form's draft the same way — open the form so it loads.
   useEffect(() => {
     if (!ownsNewShortcut || typeof window === "undefined") return;
-    if (new URLSearchParams(window.location.search).get("approvalRequest")) handleOpen();
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("approvalRequest") || q.get(AI_DRAFT_PARAM)) handleOpen();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // An AI draft opened while this page is already showing: (re)open the form.
+  useEffect(() => {
+    if (!ownsNewShortcut || typeof window === "undefined") return undefined;
+    const onDraft = (e) => {
+      if (e.detail?.form !== type) return;
+      setOpen(false);
+      setTimeout(handleOpen, 60);
+    };
+    window.addEventListener(AI_DRAFT_EVENT, onDraft);
+    return () => window.removeEventListener(AI_DRAFT_EVENT, onDraft);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownsNewShortcut, type]);
+
   return (
       <>
+        {/* AI bill scan → draft of this form (features ai.assistant + ai.billScan, right ai.scan) */}
+        {ownsNewShortcut && <ScanBillButton form={type} />}
         { VOUCHER_CONFIG[type].buttonText && (
           <Button
             onClick={handleOpen}

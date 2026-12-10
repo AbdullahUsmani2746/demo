@@ -196,6 +196,13 @@ const SPECIAL = [
   // AI phase 2 — watch list (feature ai.watch, prisma/sql/2026-12-10_ai_phase2.sql)
   ["ai.watch.view", "Administration", "See the AI watch list and the AI Findings report (unusual entries found by the watch rules)"],
   ["ai.watch.decide", "Administration", "Mark AI watch findings as seen, dismissed or resolved (with a note)"],
+  // AI phase 3 — drafts (features ai.billScan / ai.draftFromChat, prisma/sql/2026-12-11_ai_phase3.sql)
+  ["ai.scan", "Administration", "Scan a bill / customer PO / payment slip into a draft form (the person still checks and saves it)"],
+  ["ai.draft", "Administration", "Let the AI assistant prepare draft documents from the chat (the person still checks and saves them)"],
+  // AI phase 4 — monthly report, knowledge base (features ai.monthlyReport / ai.knowledgeBase, prisma/sql/2026-12-12_ai_phase4.sql)
+  ["ai.monthlyReport.view", "Administration", "See the monthly management report written from the company's figures (company-wide figures)"],
+  ["ai.monthlyReport.run", "Administration", "Make the monthly management report for a month now"],
+  ["ai.knowledge.manage", "Administration", "Write / upload the company documents the AI assistant searches (Admin → AI → Knowledge base)"],
 ];
 
 const titleise = (s) =>
@@ -278,7 +285,7 @@ function reportCategory(reportType) {
   const categories = {
     stock: ["stock", "stockCover", "stockActivity", "stockActivityView", "stockLedger", "stockMetrics", "tradingMargin", "monthlyStock", "monthlyStockValuation", "stockActivityWithRate", "stockWithCost", "fgstock", "fgdailystock"],
     production: ["productionCosting", "materialProduction", "materialIssuance", "directMaterialIssuanceCost", "bom", "qc", "orderQc", "qcParameters", "batchCosting", "batchBalance", "batchLedger", "processOrderReconciliation", "productionSummary", "processOrderTiming", "pendingReport", "productionPlanning", "costOfGoodsManufactured", "masterSample", "rmc", "dailyProduction", "monthWiseRMMovingAverage", "rmCosting"],
-    sales: ["sale", "saleOrder", "isoTimeline", "saleOrderToDispatch", "saleReturn", "posTransactions", "posDailySales", "posSalesByItem", "posSalesByPayment", "posSalesByCashier", "posReturns", "customerAging", "salesPerformanceWeekly", "dispatch", "dispatchReturn", "dailyDispatch", "salesOrderBalance", "salesTeamMis", "customerMargin", "costOfSales", "customerFile", "ilfile", "pcfile", "prfile"],
+    sales: ["sale", "saleOrder", "isoTimeline", "saleOrderToDispatch", "saleReturn", "posTransactions", "posDailySales", "posSalesByItem", "posSalesByPayment", "posSalesByCashier", "posReturns", "customerAging", "salesPerformanceWeekly", "dispatch", "dispatchReturn", "dailyDispatch", "salesOrderBalance", "salesTeamMis", "customerMargin", "aiForecast", "aiWhatIf", "costOfSales", "customerFile", "ilfile", "pcfile", "prfile"],
     purchase: ["purchase", "purchaseOrder", "purchaseReturn", "grn", "grnReturn", "purchaseOrderBalance", "materialprocurement", "materialprocurementenquiry", "importedMaterialStock", "importedMaterialinTransit", "importedMaterialDeals", "costOfGoodsSold", "dataChecking", "exbondReport", "purchasingfile"],
     financial: ["accountLedger", "accountLedgerSummary", "trialBalance", "trialBalancePeriod", "trialBalanceSheet", "monthlyBalanceSheet", "profitLoss", "accountsActivity", "payment", "receipt", "journal", "cbBook", "fundsFlow", "fundsPosition", "checksInHand", "profitLossMonthly", "withHoldingTax", "digitalInvoice"],
     service: ["serviceOrder", "serviceEntry", "serviceInvoice"],

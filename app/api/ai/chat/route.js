@@ -8,6 +8,8 @@
 //     sources { sources: [{ type, label, href }] }
 //     done    { messageId, conversationId, verified, unverified, model, route, cost, tokens, latencyMs }
 //     error   { message, status }
+//   body.fresh (optional): true = never the repeat-answer cache (phase 4)
+//   done also carries fromCache { at } (answer repeated, no AI call) and truncated
 //   body.explain (optional): an Explain context (lib/ai/explain.js) — needs
 //   Settings → Features "ai.explain"; the answer starts from the report /
 //   dashboard figures the ERP works out for it.
@@ -65,6 +67,8 @@ export const POST = aiRoute(AI_PERMS.chat, async (req, { session }) => {
           emit,
           signal: req.signal,
           explain,
+          // "Ask again fresh": skip the repeat-answer cache (lib/ai/answerCache.js)
+          fresh: body.fresh === true,
         });
       } catch (error) {
         const status = error?.status || 500;

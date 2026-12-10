@@ -134,6 +134,33 @@ export async function registerJobs() {
       } catch (error) {
         console.error("[cron] AI stock-out warning failed:", error);
       }
+      // AI phase 4: batch results (lib/ai/batch.js — nothing to do unless
+      // batching is on), the daily spend alert (lib/ai/dailyCost.js) and the
+      // monthly report (lib/ai/monthlyReport.js — NOT runAsSystem for its
+      // figures, so Hide off books applies; it labels its own writes).
+      try {
+        const { collectBatches } = await import("./lib/ai/batch.js");
+        const r = await runAsSystem("AI batches", collectBatches);
+        if (r?.ended || r?.expired) console.log("[cron] AI batches:", r);
+        const { applyWatchBatchResults } = await import("./lib/ai/watch/run.js");
+        await runAsSystem("AI watch explanations (batch)", applyWatchBatchResults);
+      } catch (error) {
+        console.error("[cron] AI batches failed:", error);
+      }
+      try {
+        const { runDailyCostCheck } = await import("./lib/ai/dailyCost.js");
+        const r = await runAsSystem("AI daily spend alert", () => runDailyCostCheck());
+        if (r) console.log("[cron] AI daily spend alert:", r);
+      } catch (error) {
+        console.error("[cron] AI daily spend alert failed:", error);
+      }
+      try {
+        const { runMonthlyReportIfDue } = await import("./lib/ai/monthlyReport.js");
+        const r = await runMonthlyReportIfDue();
+        if (r) console.log("[cron] AI monthly report:", r);
+      } catch (error) {
+        console.error("[cron] AI monthly report failed:", error);
+      }
     },
     { timezone: "Asia/Karachi" },
   );
@@ -162,6 +189,6 @@ export async function registerJobs() {
   }
 
   console.log(
-    "[instrumentation] Cron jobs registered: invoice-knockoff-matching (01:30, 20:00 Asia/Karachi), monthly-sales-team-mis (1st @ 02:30 Asia/Karachi), bi-followups (every 30 min 07-21, escalations 09:00), morning-summary (hourly check, 08:00 unless ai.morningSummary), ai-watch + ai-stock-cover (every 5 min, behind their features), hr-attendance-machines (every 15 min)",
+    "[instrumentation] Cron jobs registered: invoice-knockoff-matching (01:30, 20:00 Asia/Karachi), monthly-sales-team-mis (1st @ 02:30 Asia/Karachi), bi-followups (every 30 min 07-21, escalations 09:00), morning-summary (hourly check, 08:00 unless ai.morningSummary), ai-watch + ai-stock-cover + ai-batches + ai-daily-cost + ai-monthly-report (every 5 min, behind their features), hr-attendance-machines (every 15 min)",
   );
 }

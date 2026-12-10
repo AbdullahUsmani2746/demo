@@ -14,6 +14,8 @@ import { runAccountingPort } from "./features/accounting.mjs";
 import { runCostingPort } from "./features/costing.mjs";
 import { runAiAssistant } from "./features/aiAssistant.mjs";
 import { runAiPhase2 } from "./features/aiPhase2.mjs";
+import { runAiPhase3 } from "./features/aiPhase3.mjs";
+import { runAiPhase4 } from "./features/aiPhase4.mjs";
 const prisma = new PrismaClient();
 const BASE = process.argv.includes("--base") ? process.argv[process.argv.indexOf("--base") + 1] : (process.env.DEMO_BASE_URL || "http://localhost:3000");
 
@@ -25,7 +27,9 @@ async function login(u) {
   const r = await fetch(`${BASE}/api/auth/callback/credentials`, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookie() }, body: new URLSearchParams({ csrfToken, email: u, password: "demo123", json: "true" }) });
   keep(r);
   return async (method, path, body) => {
-    const res = await fetch(`${BASE}${path}`, { method, headers: { "content-type": "application/json", cookie: cookie() }, body: body ? JSON.stringify(body) : undefined });
+    // A FormData body (file uploads, e.g. the AI bill scan) goes as multipart.
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+    const res = await fetch(`${BASE}${path}`, { method, headers: isForm ? { cookie: cookie() } : { "content-type": "application/json", cookie: cookie() }, body: isForm ? body : body ? JSON.stringify(body) : undefined });
     let j = null; try { j = await res.json(); } catch {}
     return { status: res.status, body: j };
   };
@@ -225,6 +229,12 @@ try {
 
   // AI phase 2: Explain facts, watch rules / findings, stock cover, approval facts (scripts/demo/features/aiPhase2.mjs)
   await runAiPhase2({ admin, viewer, set, check });
+
+  // AI phase 3: bill scan → draft, drafts list, form suggestions, writing help (scripts/demo/features/aiPhase3.mjs)
+  await runAiPhase3({ admin, viewer, set, check, prisma });
+
+  // AI phase 4: forecast, what-if, monthly report, knowledge base, routing tools, cost settings (scripts/demo/features/aiPhase4.mjs)
+  await runAiPhase4({ admin, viewer, set, check, prisma });
 
   // 9. Audit trail in words (always on) + Sale Order line edit stamps
   {

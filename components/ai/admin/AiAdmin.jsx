@@ -25,12 +25,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, CHIP, HR_MAIN, HR_PAGE, HR_TABS_LIST, HR_TABS_SCROLL, HR_TABS_TRIGGER, NativeSelect, PageHeader } from "@/components/HR/shared";
 import { useFeatures } from "@/hooks/useFeatures";
 import { useRoles } from "@/hooks/useRoles";
-import { AI_EFFORTS, AI_PROVIDER_KINDS, AI_TIERS } from "@/lib/ai/catalog";
+import { AI_CATALOG_MODES, AI_EFFORTS, AI_PROVIDER_KINDS, AI_TIERS, AI_TOOL_NAMES } from "@/lib/ai/catalog";
 import { cn } from "@/lib/utils";
 import EntityTab from "@/components/ai/admin/EntityTab";
 import PersonPicker from "@/components/ai/admin/PersonPicker";
 import ProviderKeyButton, { keyLine } from "@/components/ai/admin/ProviderKeyButton";
 import { ApprovalFactsTab, StockCoverTab, SummariesTab, WatchTab } from "@/components/ai/admin/Phase2Tabs";
+import { PrepareTab } from "@/components/ai/admin/Phase3Tabs";
+import { CostTab, KnowledgeTab } from "@/components/ai/admin/Phase4Tabs";
 
 const Chip = ({ tone = "muted", children }) => <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold", CHIP[tone])}>{children}</span>;
 const usd = (n) => `$${Number(n || 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
@@ -70,8 +72,8 @@ function ProvidersTab() {
     <EntityTab
       entity="providers"
       title="Providers"
-      blank={{ code: "", name: "", kind: "openai_compatible", base_url: "", api_key_env: "", key_source: "auto", is_active: true }}
-      toBody={({ id, code, name, kind, base_url, api_key_env, key_source, is_active }) => ({ id, code, name, kind, base_url: base_url || null, api_key_env: api_key_env || "", key_source: key_source || "auto", is_active })}
+      blank={{ code: "", name: "", kind: "openai_compatible", base_url: "", api_key_env: "", key_source: "auto", is_local: false, batch_discount: 0, is_active: true }}
+      toBody={({ id, code, name, kind, base_url, api_key_env, key_source, is_local, batch_discount, is_active }) => ({ id, code, name, kind, base_url: base_url || null, api_key_env: api_key_env || "", key_source: key_source || "auto", is_local: Boolean(is_local), batch_discount: Number(batch_discount || 0), is_active })}
       actions={(r) => <ProviderKeyButton provider={r} compact />}
       fields={[
         { name: "code", label: "Code", placeholder: "e.g. openrouter" },
@@ -90,12 +92,14 @@ function ProvidersTab() {
           hint: "Save the key itself with the key button on the list — it is stored encrypted and never shown again.",
         },
         { name: "api_key_env", label: "Env variable holding the API key (optional with “Saved key only”)", placeholder: "e.g. OPENROUTER_API_KEY", hint: "Set on the server (.env) when the key is kept there. Ends with _API_KEY, _KEY or _TOKEN." },
+        { name: "is_local", label: "Local / private server (runs on the company's own machine — e.g. Ollama, vLLM)", type: "switch" },
+        { name: "batch_discount", label: "Batch API price cut (0.5 = half price; 0 = none)", type: "number", step: "0.05", hint: "Used for the cost of background texts sent as a batch (Cost & extras → Batch). Only Anthropic has a batch API here." },
         { name: "is_active", label: "Active", type: "switch" },
       ]}
       columns={[
         { key: "code", label: "Code" },
         { key: "name", label: "Name" },
-        { key: "kind", label: "Kind" },
+        { key: "kind", label: "Kind", render: (r) => <>{r.kind}{r.is_local && <p><Chip tone="ok">local / private</Chip></p>}</> },
         { key: "base_url", label: "Address", render: (r) => r.base_url || <span className="text-muted-foreground">default</span> },
         { key: "api_key_env", label: "Key", render: (r) => <><p className="text-xs">{keyLine(r)}</p>{r.api_key_env && <code className="text-[11px] text-muted-foreground">env {r.api_key_env}</code>}<p className="text-[11px] text-muted-foreground">from: {r.key_source || "auto"}{r.ready ? ` · using ${r.source === "database" ? "saved key" : "env"}` : ""}</p></> },
         { key: "ready", label: "Status", render: (r) => (r.ready ? <Chip tone="ok">ready</Chip> : <Chip tone="warn">{r.reason}</Chip>) },
@@ -176,6 +180,23 @@ function ModelsTab() {
   );
 }
 
+/** The tools a route may use (none ticked = every tool), from the fixed tool list. */
+function ToolPicker({ value, onChange }) {
+  const set = new Set(value || []);
+  const toggle = (name, on) => onChange(AI_TOOL_NAMES.map((t) => t.name).filter((n) => (n === name ? on : set.has(n))));
+  return (
+    <div className="grid gap-1.5 sm:grid-cols-2">
+      {AI_TOOL_NAMES.map((t) => (
+        <label key={t.name} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-sm">
+          <input type="checkbox" checked={set.has(t.name)} onChange={(e) => toggle(t.name, e.target.checked)} />
+          <span className="min-w-0"><code className="text-[11px]">{t.name}</code> <span className="text-xs text-muted-foreground">{t.label}</span></span>
+        </label>
+      ))}
+      <p className="text-[11px] text-muted-foreground sm:col-span-2">{set.size ? `${set.size} tool(s)` : "Every tool"} — a tool switched off by its feature is never sent.</p>
+    </div>
+  );
+}
+
 /** Ordered model chain picker (first = tried first; next = fallback / escalation). */
 function ChainPicker({ value, onChange, models }) {
   const ids = (value || []).map(Number);
@@ -223,7 +244,7 @@ function RoutesTab() {
     <EntityTab
       entity="routes"
       title="Routes"
-      blank={{ code: "", label: "", description: "", keywords: [], priority: 100, model_ids: [], max_tool_rounds: 6, is_active: true }}
+      blank={{ code: "", label: "", description: "", keywords: [], priority: 100, model_ids: [], max_tool_rounds: 6, tools: [], catalog: "full", instructions: "", private_only: false, is_active: true }}
       toBody={(r) => ({
         id: r.id,
         code: r.code,
@@ -233,6 +254,10 @@ function RoutesTab() {
         priority: Number(r.priority || 0),
         model_ids: (r.model_ids || []).map(Number),
         max_tool_rounds: Number(r.max_tool_rounds || 0),
+        tools: Array.isArray(r.tools) ? r.tools : [],
+        catalog: r.catalog || "full",
+        instructions: r.instructions || null,
+        private_only: Boolean(r.private_only),
         is_active: Boolean(r.is_active),
       })}
       fields={[
@@ -243,13 +268,18 @@ function RoutesTab() {
         { name: "priority", label: "Priority (lower = first)", type: "number" },
         { name: "max_tool_rounds", label: "Tool rounds per question", type: "number" },
         { name: "model_ids", label: "Models, in order (cheapest that is good enough first; the next ones are the fallback / escalation)", type: "custom", wide: true, render: ({ value, onChange }) => <ChainPicker value={value} onChange={onChange} models={list} /> },
+        { name: "tools", label: "Tools this route may use (none ticked = every tool) — fewer tools = fewer tokens on every question", type: "custom", wide: true, render: ({ value, onChange }) => <ToolPicker value={value} onChange={onChange} /> },
+        { name: "catalog", label: "Report list given to run_report", type: "select", options: AI_CATALOG_MODES },
+        { name: "instructions", label: "Extra instructions for this kind of question (optional, short)", type: "textarea", wide: true },
+        { name: "private_only", label: "Private only — answered only by models of providers marked local / private", type: "switch" },
         { name: "is_active", label: "Active", type: "switch" },
       ]}
       columns={[
         { key: "code", label: "Route", render: (r) => <><p className="font-medium">{r.label}</p><code className="text-[11px] text-muted-foreground">{r.code}</code></> },
         { key: "priority", label: "Priority", right: true },
         { key: "keywords", label: "Keywords", render: (r) => <p className="max-w-sm text-xs text-muted-foreground">{(r.keywords || []).join(", ") || "—"}</p> },
-        { key: "model_ids", label: "Model chain", render: (r) => <p className="text-xs">{(r.model_ids || []).map(label).join(" → ") || "—"}</p> },
+        { key: "model_ids", label: "Model chain", render: (r) => <p className="text-xs">{(r.model_ids || []).map(label).join(" → ") || "—"}{r.private_only && <span className="ml-1"><Chip tone="ok">private only</Chip></span>}</p> },
+        { key: "tools", label: "Tools", render: (r) => <p className="max-w-xs text-xs text-muted-foreground">{r.tools?.length ? r.tools.join(", ") : "all"}{r.catalog === "compact" ? " · compact report list" : ""}</p> },
         { key: "max_tool_rounds", label: "Rounds", right: true },
         { key: "is_active", label: "Active", render: (r) => (r.is_active ? "Yes" : "No") },
       ]}
@@ -487,6 +517,9 @@ export default function AiAdmin() {
       { id: "watch", label: "Watch rules", el: <WatchTab /> },
       { id: "stockCover", label: "Stock cover", el: <StockCoverTab /> },
       { id: "approvalFacts", label: "Approval facts", el: <ApprovalFactsTab /> },
+      { id: "prepare", label: "Drafts & scans", el: <PrepareTab /> },
+      { id: "cost", label: "Cost & extras", el: <CostTab /> },
+      { id: "knowledge", label: "Knowledge base", el: <KnowledgeTab /> },
       { id: "help", label: "Help index", el: <HelpTab /> },
       { id: "test", label: "Test", el: <TestTab /> },
     ],

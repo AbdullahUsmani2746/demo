@@ -11,13 +11,21 @@
 //     thumbs up / down
 //   · suggested questions for the current page (Admin → AI → Settings)
 //   · no provider key on the server yet → a plain "not connected" message
+//   · phase 3: a "draft" source (prepare_draft, feature ai.draftFromChat) is an
+//     "Open draft" button that fills its form (lib/ai/drafts/openClient.js);
+//     the scan button (feature ai.billScan, right ai.scan) opens the bill scan;
+//     "Drafts" opens My AI drafts — nothing is ever saved from the chat
 //   · Explain (feature ai.explain, lib/ai/explainClient.js openExplain()): opens
 //     with the facts the ERP worked out (POST /api/ai/explain — shown even with
 //     no key), then the assistant explains them (POST /api/ai/chat + explain)
+//   · phase 4: an answer repeated from a moment ago (repeat-answer cache, no AI
+//     cost) says so with "Ask again fresh"; voice (feature ai.voice,
+//     components/ai/VoiceControls.jsx): microphone + English / Urdu picker by
+//     the question box, a speaker on each answer — the browser does both
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { AlertTriangle, ArrowUp, Bot, ChevronLeft, FileText, Loader2, MessageSquarePlus, Plus, Settings2, Sparkles, Square, ThumbsDown, ThumbsUp, Trash2, Wrench } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { AlertTriangle, ArrowUp, Bot, ChevronLeft, ExternalLink, FileText, History, Loader2, MessageSquarePlus, Plus, RefreshCw, ScanLine, Settings2, Sparkles, Square, ThumbsDown, ThumbsUp, Trash2, Wrench } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,6 +34,10 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import Markdown from "@/components/ai/Markdown";
 import { EXPLAIN_EVENT } from "@/lib/ai/explainClient";
+import { AI_PERMS, AI_PHASE3_FEATURES, AI_PHASE4_FEATURES, aiFeatureOn } from "@/lib/ai/catalog";
+import { MicButton, SpeakButton, useVoice, VOICE_LANGS } from "@/components/ai/VoiceControls";
+import { openDraftInForm } from "@/lib/ai/drafts/openClient";
+import ScanBillDialog from "@/components/ai/ScanBillDialog";
 
 async function getJson(url, opts = {}) {
   const res = await fetch(url, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } });
@@ -67,12 +79,46 @@ async function readSse(res, onEvent) {
   }
 }
 
+/** A draft prepared from the chat: open it straight in its form (the person checks and saves it). */
+function DraftChip({ source }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const open = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { draft } = await getJson(`/api/ai${source.href.replace("/accounting/ai", "")}`);
+      const r = openDraftInForm(draft, router.push);
+      if (!r.ok) setError(r.reason);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="flex w-full flex-wrap items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2 py-1.5">
+      <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+      <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{source.label.replace(/^Open draft: /, "")}</span>
+      <Button size="sm" className="h-7 gap-1 px-2 text-xs" onClick={open} disabled={busy}>
+        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <ExternalLink className="h-3 w-3" />} Open draft
+      </Button>
+      <Link href={source.href} className="text-[11px] text-primary underline">checks</Link>
+      {error && <span className="w-full text-[11px] text-red-700">{error}</span>}
+      <span className="w-full text-[10.5px] text-muted-foreground">Not saved — check it in the form and save it yourself.</span>
+    </span>
+  );
+}
+
 function SourceChips({ sources }) {
   if (!sources?.length) return null;
   return (
     <div className="mt-2 flex flex-wrap gap-1.5">
       {sources.map((s, i) =>
-        s.href ? (
+        s.type === "draft" && s.href ? (
+          <DraftChip key={i} source={s} />
+        ) : s.href ? (
           <Link key={i} href={s.href} className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10">
             <FileText className="h-3 w-3 shrink-0" />
             <span className="truncate">{s.label}</span>
@@ -88,7 +134,7 @@ function SourceChips({ sources }) {
   );
 }
 
-function AssistantMessage({ m, onRate }) {
+function AssistantMessage({ m, onRate, onFresh, voice }) {
   return (
     <div className="flex gap-2">
       <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -126,10 +172,28 @@ function AssistantMessage({ m, onRate }) {
             Some figures could not be checked against the reports{m.unverified?.length ? ` (${m.unverified.slice(0, 5).join(", ")})` : ""}. Open the source report before relying on them.
           </p>
         )}
+        {m.truncated && (
+          <p className="mt-2 flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11.5px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            The answer was cut short. Ask for a narrower answer, or open the source report.
+          </p>
+        )}
+        {m.fromCache && !m.pending && (
+          <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
+            <History className="h-3.5 w-3.5" />
+            Same answer as {new Date(m.fromCache.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} — no AI cost.
+            {onFresh && (
+              <button type="button" onClick={onFresh} className="inline-flex items-center gap-1 font-semibold text-primary underline">
+                <RefreshCw className="h-3 w-3" /> Ask again fresh
+              </button>
+            )}
+          </p>
+        )}
         <SourceChips sources={m.sources} />
         {m.id && !m.pending && !m.error && (
           <div className="mt-1.5 flex items-center gap-1 text-muted-foreground">
             {m.model && <span className="mr-1 text-[10.5px]">{m.model}</span>}
+            {voice?.canSpeak && <SpeakButton text={m.text} lang={voice.lang} />}
             <button type="button" aria-label="Good answer" onClick={() => onRate(m, m.rating === 1 ? 0 : 1)} className={cn("rounded p-1 hover:bg-muted", m.rating === 1 && "text-emerald-600")}>
               <ThumbsUp className="h-3.5 w-3.5" />
             </button>
@@ -143,7 +207,10 @@ function AssistantMessage({ m, onRate }) {
   );
 }
 
-function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
+function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canScan = false, hasDrafts = false, voiceOn = false }) {
+  const voiceState = useVoice();
+  const voice = voiceOn ? voiceState : null;
+  const [scanOpen, setScanOpen] = useState(false);
   const [status, setStatus] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [showList, setShowList] = useState(false);
@@ -243,6 +310,7 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
           page: pathname,
           pageTitle: typeof document !== "undefined" ? document.title : null,
           ...(opts.explain ? { explain: opts.explain } : {}),
+          ...(opts.fresh ? { fresh: true } : {}),
         }),
         signal: ctrl.signal,
       });
@@ -270,7 +338,7 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
             return { ...m, tools };
           });
         else if (event === "sources") patch((m) => ({ ...m, sources: data.sources || [] }));
-        else if (event === "done") patch((m) => ({ ...m, pending: false, id: data.messageId, verified: data.verified, unverified: data.unverified, model: data.model, rating: 0 }));
+        else if (event === "done") patch((m) => ({ ...m, pending: false, id: data.messageId, verified: data.verified, unverified: data.unverified, model: data.model, rating: 0, fromCache: data.fromCache || null, truncated: Boolean(data.truncated) }));
         else if (event === "error") patch((m) => ({ ...m, pending: false, error: data.message || "The assistant could not answer." }));
       });
       patch((m) => ({ ...m, pending: false }));
@@ -346,6 +414,11 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
         </div>
         {!showList && (
           <>
+            {hasDrafts && (
+              <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" asChild>
+                <Link href="/accounting/ai/drafts">Drafts</Link>
+              </Button>
+            )}
             <Button variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => setShowList(true)}>
               History
             </Button>
@@ -412,7 +485,7 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
                   <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">{m.text}</p>
                 </div>
               ) : (
-                <AssistantMessage key={i} m={m} onRate={rate} />
+                <AssistantMessage key={i} m={m} onRate={rate} voice={voice} onFresh={messages[i - 1]?.role === "user" && !busy ? () => ask(messages[i - 1].text, { fresh: true }) : null} />
               ),
             )}
             <div ref={endRef} />
@@ -425,6 +498,11 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
             }}
           >
             <div className="flex items-end gap-2">
+              {canScan && (
+                <Button type="button" size="icon" variant="outline" className="h-11 w-11 shrink-0" onClick={() => setScanOpen(true)} aria-label="Scan a bill into a draft" title="Scan a bill into a draft">
+                  <ScanLine className="h-4 w-4" />
+                </Button>
+              )}
               <Textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -440,6 +518,7 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
                 placeholder={notReady ? "Not connected yet" : "Ask a question… (Enter to send)"}
                 className="min-h-[44px] flex-1 resize-none text-sm"
               />
+              {voice?.canListen && !busy && <MicButton lang={voice.lang} disabled={notReady} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />}
               {busy ? (
                 <Button type="button" size="icon" variant="outline" className="h-11 w-11 shrink-0" onClick={() => abortRef.current?.abort()} aria-label="Stop">
                   <Square className="h-4 w-4" />
@@ -450,9 +529,23 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken }) {
                 </Button>
               )}
             </div>
+            {voice && (
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                {(voice.canListen || voice.canSpeak) && (
+                  <label className="flex items-center gap-1">
+                    Voice
+                    <select value={voice.lang} onChange={(e) => voice.setLang(e.target.value)} className="rounded border border-border bg-background px-1 py-0.5 text-[11px]" aria-label="Voice language">
+                      {VOICE_LANGS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                    </select>
+                  </label>
+                )}
+                {voice.why && <span>{voice.why}</span>}
+              </div>
+            )}
           </form>
         </>
       )}
+      {canScan && <ScanBillDialog open={scanOpen} onOpenChange={setScanOpen} />}
     </div>
   );
 }
@@ -507,7 +600,18 @@ export default function AssistantPanel() {
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-md md:max-w-lg">
-          {open && <ChatBody pathname={pathname} convId={convId} setConvId={setConvId} explain={explain} onExplainTaken={() => setExplain(null)} />}
+          {open && (
+            <ChatBody
+              pathname={pathname}
+              convId={convId}
+              setConvId={setConvId}
+              explain={explain}
+              onExplainTaken={() => setExplain(null)}
+              canScan={aiFeatureOn(features, AI_PHASE3_FEATURES.billScan) && can(AI_PERMS.scan)}
+              voiceOn={aiFeatureOn(features, AI_PHASE4_FEATURES.voice)}
+              hasDrafts={aiFeatureOn(features, AI_PHASE3_FEATURES.billScan) || aiFeatureOn(features, AI_PHASE3_FEATURES.draftFromChat)}
+            />
+          )}
         </SheetContent>
       </Sheet>
     </>

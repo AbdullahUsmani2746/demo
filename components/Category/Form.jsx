@@ -60,6 +60,10 @@ import { useFulfilmentCheck, FulfilmentSummaryBar, FulfilmentLineStrip } from ".
 import { lineFieldsFor, hasFeatureFields } from "@/lib/features/apply";
 import { groupMasterFields, masterVisualOrder } from "./formLayout";
 import AccountPosition from "./AccountPosition";
+// AI phase 3: drafts opened in this form, suggestions from history, writing help
+import FormSuggestions from "@/components/ai/FormSuggestions";
+import WritingHelpButton from "@/components/ai/WritingHelpButton";
+import { clearAiDraftParam, currentAiDraftId, markAiDraft } from "@/lib/ai/drafts/openClient";
 
 // An account picker (party, cash / bank, ledger account) — gets the
 // AccountPosition line under it.
@@ -1702,12 +1706,24 @@ export default function VoucherForm({
     };
   };
 
+  // An AI draft (?aiDraft=, lib/ai/drafts/openClient.js) saved by the person
+  // from this form — the draft is marked used. Never blocks the save.
+  const aiDraftSaved = () => {
+    if (mode !== "create") return;
+    const id = currentAiDraftId();
+    if (!id) return;
+    markAiDraft(id, "used");
+    clearAiDraftParam();
+    setAiDraftId(null);
+  };
+
   // The server held the document for approval instead of posting it.
   const heldForApproval = (data) => {
     toast.success(data?.message || "Sent for approval — nothing is posted until it is approved.", { duration: 9000 });
     requestIdRef.current = null;
     finalizeDraft();
     setHasDraft(false);
+    aiDraftSaved();
     if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("approvalRequest")) {
       const u = new URL(window.location.href);
       u.searchParams.delete("approvalRequest");
@@ -1757,6 +1773,7 @@ export default function VoucherForm({
   // ✅ CLEAR STORAGE ON SUCCESSFUL SAVE — and stop persisting this slot
   finalizeDraft();
   setHasDraft(false);
+  aiDraftSaved();
 
   setSaveResult({
     vrNo: data.vrNo || masterData.vr_no || null,
@@ -1788,6 +1805,11 @@ export default function VoucherForm({
   // ✅ LOADING STATE UPDATE KARO
   const [loading, setLoading] = useState({ submit: false, vrNo: false });
   const [hasDraft, setHasDraft] = useState(false);
+  // ?aiDraft=<id>: this new form was filled from an AI draft (lib/ai/drafts/openClient.js).
+  const [aiDraftId, setAiDraftId] = useState(null);
+  useEffect(() => {
+    if (mode === "create" && !editMode) setAiDraftId(currentAiDraftId());
+  }, [mode, editMode]);
   const loadingState = {
     submit: saveMutation.isPending || loading.submit,
     vrNo: loading.vrNo,
@@ -4406,6 +4428,7 @@ export default function VoucherForm({
       // ✅ CLEAR STORAGE — Print & Save also counts as a completed save
       finalizeDraft();
       setHasDraft(false);
+      aiDraftSaved();
       if (typeof onSuccess === "function") onSuccess();
 
       // Open print preview — this IS the save confirmation, so no SaveSuccessDialog here
@@ -5889,9 +5912,18 @@ export default function VoucherForm({
                 </>
               ) : field.type === "textarea" ? (
                 <>
-                  <label className="mb-1 block text-[12.5px] font-semibold text-foreground/80">
-                    {field.label}{" "}
-                    {field.required && <span className="text-red-500">*</span>}
+                  <label className="mb-1 flex items-center gap-1 text-[12.5px] font-semibold text-foreground/80">
+                    <span>
+                      {field.label}{" "}
+                      {field.required && <span className="text-red-500">*</span>}
+                    </span>
+                    {!field.readOnly && mode !== "view" && (
+                      <WritingHelpButton
+                        className="ml-auto"
+                        value={masterData[fieldName]}
+                        onAccept={(t) => handleMasterChange(fieldName, t)}
+                      />
+                    )}
                   </label>
 
                   <Textarea
@@ -7059,6 +7091,16 @@ export default function VoucherForm({
       )}
 
       <form onSubmit={handleSubmit} className="max-w-full mx-auto space-y-4">
+        {mode === "create" && aiDraftId && (
+          <Alert className="border-primary/30 bg-primary/5">
+            <AlertCircle className="h-4 w-4 text-primary" />
+            <AlertTitle className="text-primary">Prepared by the AI — not saved yet</AlertTitle>
+            <AlertDescription className="text-[13px]">
+              Check every field (party, items, quantities, rates, godown) against the document before you save. Values the ERP could not match are left empty for you to pick.{" "}
+              <a href={`/accounting/ai/drafts/${aiDraftId}`} className="font-semibold text-primary underline">See the checks</a>
+            </AlertDescription>
+          </Alert>
+        )}
         <Card className="rounded-xl border border-border shadow-none">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 rounded-t-xl border-b border-primary/15 bg-primary/5 px-4 py-3">
             <CardTitle className="text-[15px] font-semibold text-primary">
@@ -7071,6 +7113,14 @@ export default function VoucherForm({
           <CardContent className="p-0">{renderMasterFields()}</CardContent>
         </Card>
         {renderTable(true)}
+        <FormSuggestions
+          type={type}
+          mode={mode}
+          masterData={masterData}
+          mainLines={mainLines}
+          setMasterField={(name, v) => setMasterData((prev) => ({ ...prev, [name]: v }))}
+          setLineField={(index, name, v) => setLineFieldValue(index, name, v, true)}
+        />
         {docServiceSource && (
           <DocumentServicesPanel
             ref={servicesPanelRef}

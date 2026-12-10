@@ -27,6 +27,8 @@ import { getProductionSummaryReport, productionSummarySummary } from "@/lib/repo
 import { getAiUsageReport, aiUsageSummary } from "@/lib/reports/aiUsage";
 import { getAiFindingsReport, aiFindingsSummary } from "@/lib/reports/aiFindings";
 import { getStockCoverReport, stockCoverSummary } from "@/lib/reports/stockCover";
+import { getAiForecastReport, aiForecastSummary } from "@/lib/reports/aiForecast";
+import { getAiWhatIfReport } from "@/lib/reports/aiWhatIf";
 import { aiFeature, aiFeatureOffText } from "@/lib/ai/features";
 import { packingOnSales, PACKING_IN_COGS_FEATURE } from "@/lib/costing/packingOnSales";
 import { getFundsFlowReport } from "@/lib/reports/fundsFlow";
@@ -1215,6 +1217,22 @@ export async function GET(request, { params }) {
         data = await getStockCoverReport(filters);
         summary = stockCoverSummary(data);
         break;
+
+      // Sales forecast per item / customer (lib/ai/forecast.js) — features ai.assistant + ai.forecast
+      case "aiForecast":
+        if (!(await aiFeature("ai.forecast"))) return NextResponse.json({ error: aiFeatureOffText("ai.forecast") }, { status: 403 });
+        data = await getAiForecastReport(filters);
+        summary = aiForecastSummary(data);
+        break;
+
+      // What-if estimate, base vs scenario (lib/ai/whatIf.js) — features ai.assistant + ai.whatIf
+      case "aiWhatIf": {
+        if (!(await aiFeature("ai.whatIf"))) return NextResponse.json({ error: aiFeatureOffText("ai.whatIf") }, { status: 403 });
+        const r = await getAiWhatIfReport(filters);
+        data = r.data;
+        summary = r.summary;
+        break;
+      }
 
       // Issued vs produced per item, process orders only (lib/reports/productionSummary.js)
       case "productionSummary":
