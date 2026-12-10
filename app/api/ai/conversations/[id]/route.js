@@ -28,6 +28,8 @@ export const GET = aiRoute(AI_PERMS.chat, async (req, { params, session }) => {
       role: m.role,
       text: m.content?.text ?? "",
       unverified: m.content?.unverified ?? [],
+      fromCache: m.content?.fromCache ?? null,
+      truncated: Boolean(m.content?.truncated),
       sources: m.sources ?? [],
       verified: m.verified,
       error: m.role === "assistant" && m.error ? "The assistant could not answer this one." : null,

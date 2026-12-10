@@ -743,6 +743,8 @@ export const REPORT_CONFIG = {
       { field: "verified", headerName: "Figures verified", width: 12 },
       { field: "rating", headerName: "Feedback", width: 10 },
       { field: "error", headerName: "Error", width: 30 },
+      { field: "how", headerName: "Answered by", width: 14 },
+      { field: "escalated", headerName: "Escalated because", width: 50 },
     ],
     getColumns: (filters) => {
       const view = (filters?.view && typeof filters.view === "object" ? filters.view.value : filters?.view) || "detail";
@@ -760,6 +762,8 @@ export const REPORT_CONFIG = {
         { field: "failed", headerName: "Failed", width: 10, type: "number", showTotal: true },
         { field: "thumbs_up", headerName: "Good", width: 8, type: "number", showTotal: true },
         { field: "thumbs_down", headerName: "Bad", width: 8, type: "number", showTotal: true },
+        { field: "cache_hits", headerName: "Repeats (no AI call)", width: 10, type: "number", showTotal: true },
+        { field: "escalated", headerName: "Escalated", width: 10, type: "number", showTotal: true },
       ];
     },
     layout: (filters) => {
@@ -769,7 +773,7 @@ export const REPORT_CONFIG = {
           pinned: ["name"],
           groups: [
             { id: "tokens", label: "Tokens", fields: ["tokens_in", "tokens_out", "tokens_cached"], foldTo: "tokens_in" },
-            { id: "quality", label: "Quality", fields: ["unverified", "failed", "thumbs_up", "thumbs_down"], foldTo: "unverified" },
+            { id: "quality", label: "Quality", fields: ["unverified", "failed", "thumbs_up", "thumbs_down", "cache_hits", "escalated"], foldTo: "unverified" },
           ],
           card: { title: "name", figures: ["answers", "cost", "tokens_in", "unverified"] },
         };
@@ -780,12 +784,13 @@ export const REPORT_CONFIG = {
           { id: "who", label: "Answered by", fields: ["route_code", "model_label", "provider", "tools"], foldTo: "model_label" },
           { id: "tokens", label: "Tokens", fields: ["tokens_in", "tokens_out", "tokens_cached"], foldTo: "tokens_in" },
           { id: "spend", label: "Cost", fields: ["cost", "latency_s"], foldTo: "cost" },
-          { id: "quality", label: "Quality", fields: ["verified", "rating", "error"], foldTo: "verified" },
+          { id: "quality", label: "Quality", fields: ["verified", "rating", "error", "how", "escalated"], foldTo: "verified" },
         ],
         views: [
           { id: "all", label: "Everything" },
           { id: "cost", label: "Cost", fields: ["dated", "user_name", "model_label", "tokens_in", "tokens_out", "tokens_cached", "cost"] },
           { id: "quality", label: "Quality", fields: ["dated", "user_name", "question", "model_label", "verified", "rating", "error"] },
+          { id: "escalations", label: "Escalations", fields: ["dated", "user_name", "question", "route_code", "model_label", "escalated", "cost"] },
         ],
         defaultView: "all",
         card: { title: "question", subtitle: "user_name", figures: ["cost", "tokens_in", "tokens_out", "latency_s"] },
@@ -805,6 +810,7 @@ export const REPORT_CONFIG = {
       { field: "tokensIn", label: "Tokens In", type: "number" },
       { field: "tokensOut", label: "Tokens Out", type: "number" },
       { field: "tokensCached", label: "Cached In", type: "number" },
+      { field: "cacheHits", label: "Repeats (no AI call)", type: "number" },
     ],
   },
   // What the AI watch rules found (feature ai.watch, lib/ai/watch/,
@@ -950,6 +956,194 @@ export const REPORT_CONFIG = {
       { field: "outOfStock", label: "Out of stock", type: "number" },
       { field: "underWarning", label: "Under warning days", type: "number" },
       { field: "belowReorder", label: "Below re-order", type: "number" },
+    ],
+  },
+  // Sales forecast (feature ai.forecast, lib/ai/forecast.js): the next 1–3
+  // months per item (qty) or per customer (amount) from the monthly history —
+  // 3-month average, trend, seasonal index, an ≈80 % range — worked out by the
+  // ERP; the chat tool "forecast" runs this report. Drill: the sales behind it.
+  aiForecast: {
+    title: "Sales Forecast",
+    description: "Next 1–3 months of sales per item (quantity) or per customer (amount) from the monthly history: 3-month average, trend and seasonal pattern, with a low–high range and the method used",
+    apiEndpoint: "/api/reports/aiForecast",
+    showSummary: true,
+    filters: [
+      {
+        name: "by",
+        label: "Forecast",
+        type: "select",
+        options: [
+          { value: "item", label: "Per item (quantity)" },
+          { value: "customer", label: "Per customer (amount)" },
+        ],
+        default: { value: "item", label: "Per item (quantity)" },
+      },
+      {
+        name: "ahead",
+        label: "Months ahead",
+        type: "select",
+        options: [
+          { value: "1", label: "1" },
+          { value: "2", label: "2" },
+          { value: "3", label: "3" },
+        ],
+        default: { value: "3", label: "3" },
+      },
+      { name: "historyMonths", label: "History (months, blank = Admin → AI)", type: "number" },
+      { name: "category", label: "Category", nameKey: "ic_name", type: "select", options: "itemCategories", apiEndpoint: "/api/setup/item_categories", clearable: true },
+      { name: "item", label: "Item", type: "select", multiple: true, options: "items", apiEndpoint: "/api/setup/items", clearable: true, valueKey: "itcd", nameKeys: ["code", "item"], separator: " - " },
+      { name: "customer", label: "Customer", type: "select", multiple: true, nameKeys: ["acno", "acname"], separator: " - ", valueKey: "acno", clearable: true, apiEndpoint: `/api/accounts/acno?${CUSTOMER_GROUP_PARAM}` },
+    ],
+    columns: [
+      { field: "code", headerName: "Code", width: 12 },
+      { field: "name", headerName: "Name", width: 30 },
+      { field: "category", headerName: "Category", width: 16 },
+      { field: "unit", headerName: "Unit", width: 8 },
+      { field: "measure", headerName: "Measure", width: 12 },
+      { field: "last_month", headerName: "Last month", width: 12, type: "number", showTotal: true },
+      { field: "avg_last3", headerName: "Avg last 3", width: 12, type: "number", showTotal: true },
+      { field: "avg_last12", headerName: "Avg last 12", width: 12, type: "number", showTotal: true },
+      { field: "m1", headerName: "Month 1", width: 12, type: "number", showTotal: true },
+      { field: "m1_low", headerName: "Month 1 low", width: 12, type: "number", showTotal: true },
+      { field: "m1_high", headerName: "Month 1 high", width: 12, type: "number", showTotal: true },
+      { field: "m2", headerName: "Month 2", width: 12, type: "number", showTotal: true },
+      { field: "m2_low", headerName: "Month 2 low", width: 12, type: "number", showTotal: true },
+      { field: "m2_high", headerName: "Month 2 high", width: 12, type: "number", showTotal: true },
+      { field: "m3", headerName: "Month 3", width: 12, type: "number", showTotal: true },
+      { field: "m3_low", headerName: "Month 3 low", width: 12, type: "number", showTotal: true },
+      { field: "m3_high", headerName: "Month 3 high", width: 12, type: "number", showTotal: true },
+      { field: "total_next", headerName: "Total forecast", width: 14, type: "number", showTotal: true },
+      { field: "last_year_same", headerName: "Same months last year", width: 14, type: "number", showTotal: true },
+      { field: "trend", headerName: "Trend / month", width: 12, type: "number" },
+      { field: "seasonal", headerName: "Seasonal", width: 9 },
+      { field: "months_with_sales", headerName: "Months with sales", width: 10, type: "number" },
+      { field: "method", headerName: "How it was worked out", width: 60 },
+    ],
+    // Month 1–3 headers name the months (next month first).
+    getColumns: (filters) => {
+      const ahead = Number((filters?.ahead && typeof filters.ahead === "object" ? filters.ahead.value : filters?.ahead) || 3);
+      const now = new Date();
+      const name = (k) => format(new Date(now.getFullYear(), now.getMonth() + k, 1), "MMM yyyy");
+      return REPORT_CONFIG.aiForecast.columns
+        .filter((c) => !/^m[123]/.test(c.field) || Number(c.field[1]) <= ahead)
+        .map((c) => (/^m[123]/.test(c.field) ? { ...c, headerName: c.headerName.replace(/^Month (\d)/, (_, k) => name(Number(k))) } : c));
+    },
+    layout: {
+      pinned: ["code", "name"],
+      groups: [
+        { id: "history", label: "History", fields: ["last_month", "avg_last3", "avg_last12", "months_with_sales"], foldTo: "avg_last3" },
+        { id: "m1", label: "Next month", fields: ["m1", "m1_low", "m1_high"], foldTo: "m1" },
+        { id: "m2", label: "Month after", fields: ["m2", "m2_low", "m2_high"], foldTo: "m2" },
+        { id: "m3", label: "Third month", fields: ["m3", "m3_low", "m3_high"], foldTo: "m3" },
+        { id: "how", label: "Method", fields: ["trend", "seasonal", "method"], foldTo: "method" },
+      ],
+      views: [
+        { id: "all", label: "Everything" },
+        { id: "forecast", label: "Forecast only", fields: ["code", "name", "m1", "m2", "m3", "total_next", "last_year_same"] },
+      ],
+      defaultView: "all",
+      card: { title: "name", subtitle: "code", figures: ["m1", "total_next", "avg_last3", "last_year_same"] },
+    },
+    drill: [
+      {
+        label: "Open the sales behind it",
+        when: (row) => !!(row.itcd || row.acno),
+        href: (row) => {
+          const [fy, fm] = String(row.history_from || "").split("-").map(Number);
+          const [ty, tm] = String(row.history_to || "").split("-").map(Number);
+          const dateFrom = fy ? format(new Date(fy, fm - 1, 1), "dd-MM-yyyy") : undefined;
+          const dateTo = ty ? format(new Date(ty, tm, 0), "dd-MM-yyyy") : undefined;
+          return row.acno
+            ? reportHref("sale", { dateFrom, dateTo, customer: row.acno, type: "customerDetail" })
+            : reportHref("sale", { dateFrom, dateTo, item: row.itcd, type: "productDetail" });
+        },
+      },
+    ],
+    summaryFields: [
+      { field: "rows", label: "Rows", type: "number" },
+      { field: "next1", label: "Next month", type: "number" },
+      { field: "totalNext", label: "Total forecast", type: "number" },
+      { field: "lastYearSame", label: "Same months last year", type: "number" },
+    ],
+  },
+  // What-if estimate (feature ai.whatIf, lib/ai/whatIf.js): the average month of
+  // the last months' Customer Based Gross Margin figures before and after one
+  // change (price %, purchase / cost rate %, sales qty %, payment days) — an
+  // estimate, nothing is saved; the chat tool "what_if" runs this report.
+  aiWhatIf: {
+    title: "What-if Estimate",
+    description: "Sales, cost and gross margin of an average month (last months' Customer Based Gross Margin figures) before and after one change — selling price %, purchase / cost rate %, sales quantity % — or the cash effect of customers paying N days later. An estimate with its assumptions; nothing is saved",
+    apiEndpoint: "/api/reports/aiWhatIf",
+    showSummary: true,
+    filters: [
+      {
+        name: "kind",
+        label: "What if",
+        type: "select",
+        options: [
+          { value: "price", label: "Selling price changes by %" },
+          { value: "purchase_rate", label: "Purchase / cost rate changes by %" },
+          { value: "sales_qty", label: "Sales quantity changes by %" },
+          { value: "payment_days", label: "Customers pay N days later" },
+        ],
+        default: { value: "price", label: "Selling price changes by %" },
+      },
+      { name: "percent", label: "Change %", type: "number", default: 5 },
+      { name: "days", label: "Days later (minus = earlier)", type: "number", default: 0 },
+      { name: "months", label: "Base: average of the last … months (blank = Admin → AI)", type: "number" },
+      { name: "category", label: "Category", nameKey: "ic_name", type: "select", options: "itemCategories", apiEndpoint: "/api/setup/item_categories", clearable: true },
+      { name: "item", label: "Item", type: "select", options: "items", apiEndpoint: "/api/setup/items", clearable: true, valueKey: "itcd", nameKeys: ["code", "item"], separator: " - " },
+      { name: "customer", label: "Customer", type: "select", multiple: true, nameKeys: ["acno", "acname"], separator: " - ", valueKey: "acno", clearable: true, apiEndpoint: `/api/accounts/acno?${CUSTOMER_GROUP_PARAM}` },
+    ],
+    columns: [
+      { field: "code", headerName: "Code", width: 12 },
+      { field: "name", headerName: "Name", width: 30 },
+      { field: "qty", headerName: "Qty now", width: 12, type: "number", showTotal: true },
+      { field: "qty_new", headerName: "Qty after", width: 12, type: "number", showTotal: true },
+      { field: "sales", headerName: "Sales now", width: 14, type: "currency", showTotal: true },
+      { field: "sales_new", headerName: "Sales after", width: 14, type: "currency", showTotal: true },
+      { field: "cost", headerName: "Cost now", width: 14, type: "currency", showTotal: true },
+      { field: "cost_new", headerName: "Cost after", width: 14, type: "currency", showTotal: true },
+      { field: "margin", headerName: "Margin now", width: 14, type: "currency", showTotal: true },
+      { field: "margin_new", headerName: "Margin after", width: 14, type: "currency", showTotal: true },
+      { field: "margin_change", headerName: "Margin change", width: 14, type: "currency", showTotal: true },
+      { field: "margin_pct", headerName: "Margin % now", width: 10, type: "percent", totalRatio: { num: "margin", den: "cost", scale: 100 } },
+      { field: "margin_pct_new", headerName: "Margin % after", width: 10, type: "percent", totalRatio: { num: "margin_new", den: "cost_new", scale: 100 } },
+      { field: "daily_sales", headerName: "Avg daily sales", width: 14, type: "currency", showTotal: true },
+      { field: "cash_effect", headerName: "Cash tied up (+) / freed (−)", width: 16, type: "currency", showTotal: true },
+    ],
+    layout: {
+      pinned: ["code", "name"],
+      groups: [
+        { id: "qty", label: "Quantity", fields: ["qty", "qty_new"], foldTo: "qty_new" },
+        { id: "sales", label: "Sales", fields: ["sales", "sales_new"], foldTo: "sales_new" },
+        { id: "cost", label: "Cost", fields: ["cost", "cost_new"], foldTo: "cost_new" },
+        { id: "margin", label: "Gross margin (% on cost)", fields: ["margin", "margin_new", "margin_change", "margin_pct", "margin_pct_new"], foldTo: "margin_change" },
+        { id: "cash", label: "Payment days", fields: ["daily_sales", "cash_effect"], foldTo: "cash_effect" },
+      ],
+      card: { title: "name", subtitle: "code", figures: ["sales_new", "margin_new", "margin_change", "cash_effect"] },
+    },
+    drill: [
+      {
+        label: "Open Customer Based Gross Margin",
+        when: (row) => !!(row.itcd || row.acno),
+        href: (row) => {
+          const now = new Date();
+          return reportHref("customerMargin", {
+            dateFrom: format(new Date(now.getFullYear(), now.getMonth() - 3, 1), "dd-MM-yyyy"),
+            dateTo: format(new Date(now.getFullYear(), now.getMonth(), 0), "dd-MM-yyyy"),
+            ...(row.acno ? { customer: row.acno } : { item: row.itcd }),
+          });
+        },
+      },
+    ],
+    summaryFields: [
+      { field: "salesBase", label: "Sales now", type: "number" },
+      { field: "salesNew", label: "Sales after", type: "number" },
+      { field: "marginBase", label: "Margin now", type: "number" },
+      { field: "marginNew", label: "Margin after", type: "number" },
+      { field: "marginChange", label: "Margin change", type: "number" },
+      { field: "cashEffect", label: "Cash effect", type: "number" },
     ],
   },
   purchase: {

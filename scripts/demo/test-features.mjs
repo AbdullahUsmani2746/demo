@@ -15,6 +15,7 @@ import { runCostingPort } from "./features/costing.mjs";
 import { runAiAssistant } from "./features/aiAssistant.mjs";
 import { runAiPhase2 } from "./features/aiPhase2.mjs";
 import { runAiPhase3 } from "./features/aiPhase3.mjs";
+import { runAiPhase4 } from "./features/aiPhase4.mjs";
 const prisma = new PrismaClient();
 const BASE = process.argv.includes("--base") ? process.argv[process.argv.indexOf("--base") + 1] : (process.env.DEMO_BASE_URL || "http://localhost:3000");
 
@@ -231,6 +232,9 @@ try {
 
   // AI phase 3: bill scan → draft, drafts list, form suggestions, writing help (scripts/demo/features/aiPhase3.mjs)
   await runAiPhase3({ admin, viewer, set, check, prisma });
+
+  // AI phase 4: forecast, what-if, monthly report, knowledge base, routing tools, cost settings (scripts/demo/features/aiPhase4.mjs)
+  await runAiPhase4({ admin, viewer, set, check, prisma });
 
   // 9. Audit trail in words (always on) + Sale Order line edit stamps
   {
