@@ -1,4 +1,4 @@
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Noto_Nastaliq_Urdu } from "next/font/google";
 import "./globals.css";
 import { SessionProvider } from "./providers";
 import { SettingsProvider } from "@/context/SettingsContext";
@@ -18,6 +18,18 @@ const geistSans = Geist({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+});
+
+// Urdu (AI chat answers / questions, class "urdu-text" in globals.css). Not
+// preloaded: the browser fetches it only when Urdu letters are on the page.
+const urduFont = Noto_Nastaliq_Urdu({
+  variable: "--font-urdu",
+  subsets: ["arabic"],
+  weight: ["400", "700"],
+  display: "swap",
+  preload: false,
+  // English words in an Urdu answer fall through to the app's own font (globals.css).
+  adjustFontFallback: false,
 });
 
 // Pages that are prerendered at build time are regenerated at runtime at most
@@ -56,7 +68,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} ${urduFont.variable} antialiased`}
       >
         <SessionProvider>
           <Providers>

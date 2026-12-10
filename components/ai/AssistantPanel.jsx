@@ -32,10 +32,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { useFeatures } from "@/hooks/useFeatures";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
-import Markdown from "@/components/ai/Markdown";
+import Markdown, { hasUrdu } from "@/components/ai/Markdown";
 import { EXPLAIN_EVENT } from "@/lib/ai/explainClient";
 import { AI_PERMS, AI_PHASE3_FEATURES, AI_PHASE4_FEATURES, aiFeatureOn } from "@/lib/ai/catalog";
-import { MicButton, SpeakButton, useVoice, VOICE_LANGS } from "@/components/ai/VoiceControls";
+import { MicButton, SpeakButton, speakText, useVoice, VoiceLangSwitch } from "@/components/ai/VoiceControls";
 import { openDraftInForm } from "@/lib/ai/drafts/openClient";
 import ScanBillDialog from "@/components/ai/ScanBillDialog";
 
@@ -210,6 +210,8 @@ function AssistantMessage({ m, onRate, onFresh, voice }) {
 function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canScan = false, hasDrafts = false, voiceOn = false }) {
   const voiceState = useVoice();
   const voice = voiceOn ? voiceState : null;
+  // The language of a question that came from the microphone (cleared once sent).
+  const spokenRef = useRef(null);
   const [scanOpen, setScanOpen] = useState(false);
   const [status, setStatus] = useState(null);
   const [conversations, setConversations] = useState([]);
@@ -288,6 +290,11 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canSca
   const ask = async (q, opts = {}) => {
     const question = String(q ?? input).trim();
     if (!question || (busy && !opts.explain)) return;
+    // Spoken in Urdu → the answer in Urdu, read aloud (components/ai/VoiceControls.jsx).
+    const spoken = opts.explain ? null : opts.spoken !== undefined ? opts.spoken : spokenRef.current;
+    spokenRef.current = null;
+    let answerText = "";
+    let failed = false;
     setInput("");
     setBusy(true);
     const ctrl = new AbortController();
@@ -311,6 +318,7 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canSca
           pageTitle: typeof document !== "undefined" ? document.title : null,
           ...(opts.explain ? { explain: opts.explain } : {}),
           ...(opts.fresh ? { fresh: true } : {}),
+          ...(spoken && spoken.toLowerCase().startsWith("ur") ? { spokenLanguage: "ur" } : {}),
         }),
         signal: ctrl.signal,
       });
@@ -327,8 +335,13 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canSca
         if (event === "meta") {
           if (data.conversationId) setConvId(data.conversationId);
           patch((m) => ({ ...m, model: data.model }));
-        } else if (event === "text") patch((m) => ({ ...m, text: (m.text || "") + (data.delta || "") }));
-        else if (event === "reset") patch((m) => ({ ...m, text: "" }));
+        } else if (event === "text") {
+          answerText += data.delta || "";
+          patch((m) => ({ ...m, text: (m.text || "") + (data.delta || "") }));
+        } else if (event === "reset") {
+          answerText = "";
+          patch((m) => ({ ...m, text: "" }));
+        }
         else if (event === "tool")
           patch((m) => {
             const tools = [...(m.tools || [])];
@@ -339,9 +352,14 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canSca
           });
         else if (event === "sources") patch((m) => ({ ...m, sources: data.sources || [] }));
         else if (event === "done") patch((m) => ({ ...m, pending: false, id: data.messageId, verified: data.verified, unverified: data.unverified, model: data.model, rating: 0, fromCache: data.fromCache || null, truncated: Boolean(data.truncated) }));
-        else if (event === "error") patch((m) => ({ ...m, pending: false, error: data.message || "The assistant could not answer." }));
+        else if (event === "error") {
+          failed = true;
+          patch((m) => ({ ...m, pending: false, error: data.message || "The assistant could not answer." }));
+        }
       });
       patch((m) => ({ ...m, pending: false }));
+      // A spoken question gets a spoken answer (when the browser has the voice).
+      if (spoken && !failed && answerText.trim() && voice?.canSpeak) speakText(answerText, spoken);
       loadList();
     } catch (e) {
       patch((m) => ({ ...m, pending: false, error: e.name === "AbortError" ? "Stopped." : e.message }));
@@ -482,10 +500,10 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canSca
             {messages.map((m, i) =>
               m.role === "user" ? (
                 <div key={i} className="flex justify-end">
-                  <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">{m.text}</p>
+                  <p dir="auto" lang={hasUrdu(m.text) ? "ur" : undefined} className={cn("max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground", hasUrdu(m.text) && "urdu-text")}>{m.text}</p>
                 </div>
               ) : (
-                <AssistantMessage key={i} m={m} onRate={rate} voice={voice} onFresh={messages[i - 1]?.role === "user" && !busy ? () => ask(messages[i - 1].text, { fresh: true }) : null} />
+                <AssistantMessage key={i} m={m} onRate={rate} voice={voice} onFresh={messages[i - 1]?.role === "user" && !busy ? () => ask(messages[i - 1].text, { fresh: true, spoken: null }) : null} />
               ),
             )}
             <div ref={endRef} />
@@ -505,7 +523,11 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canSca
               )}
               <Textarea
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  // A box cleared by hand is a new, typed question.
+                  if (!e.target.value.trim()) spokenRef.current = null;
+                  setInput(e.target.value);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
@@ -513,12 +535,16 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canSca
                   }
                 }}
                 rows={2}
+                dir="auto"
                 maxLength={status?.maxQuestionChars || 4000}
                 disabled={notReady}
                 placeholder={notReady ? "Not connected yet" : "Ask a question… (Enter to send)"}
-                className="min-h-[44px] flex-1 resize-none text-sm"
+                className={cn("min-h-[44px] flex-1 resize-none text-sm", hasUrdu(input) && "urdu-text")}
               />
-              {voice?.canListen && !busy && <MicButton lang={voice.lang} disabled={notReady} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />}
+              {voice?.canListen && !busy && <MicButton lang={voice.lang} disabled={notReady} onText={(t, lang) => {
+                    spokenRef.current = lang;
+                    setInput((v) => (v ? `${v} ${t}` : t));
+                  }} />}
               {busy ? (
                 <Button type="button" size="icon" variant="outline" className="h-11 w-11 shrink-0" onClick={() => abortRef.current?.abort()} aria-label="Stop">
                   <Square className="h-4 w-4" />
@@ -532,12 +558,10 @@ function ChatBody({ pathname, convId, setConvId, explain, onExplainTaken, canSca
             {voice && (
               <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                 {(voice.canListen || voice.canSpeak) && (
-                  <label className="flex items-center gap-1">
+                  <span className="flex items-center gap-1.5">
                     Voice
-                    <select value={voice.lang} onChange={(e) => voice.setLang(e.target.value)} className="rounded border border-border bg-background px-1 py-0.5 text-[11px]" aria-label="Voice language">
-                      {VOICE_LANGS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-                    </select>
-                  </label>
+                    <VoiceLangSwitch lang={voice.lang} setLang={voice.setLang} disabled={busy} />
+                  </span>
                 )}
                 {voice.why && <span>{voice.why}</span>}
               </div>

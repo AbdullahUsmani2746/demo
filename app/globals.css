@@ -372,3 +372,16 @@ body {
 .vf-master [class*="-container"],
 .vf-master [class*="-control"] { min-width: 0 !important; max-width: 100%; }
 .vf-master input, .vf-master textarea, .vf-master button { max-width: 100%; }
+
+/* Urdu text (AI chat: components/ai/Markdown.jsx, AssistantPanel.jsx) —
+   Nastaliq needs room above and below each line; English names, codes and
+   figures inside it keep their own direction (dir="auto" per block / cell). */
+.urdu-text {
+  font-family: var(--font-urdu), "Jameel Noori Nastaleeq", "Urdu Typesetting", var(--font-geist-sans), system-ui, sans-serif;
+  line-height: 2.2;
+  font-size: 15px;
+}
+.urdu-text p, .urdu-text li { line-height: 2.2; }
+.urdu-text table { font-size: 13px; line-height: 2; }
+.urdu-text code, .urdu-text pre, .urdu-text .tabular-nums { font-family: var(--font-geist-sans), system-ui, sans-serif; line-height: 1.6; }
+textarea.urdu-text { line-height: 2; }

@@ -32,6 +32,9 @@ function inline(text, keyBase) {
   return out;
 }
 
+// Urdu letters (Arabic-script block): the answer is set right-to-left in the Urdu font.
+export const hasUrdu = (text) => /[؀-ۿ]/.test(String(text || ""));
+
 const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 const isSep = (line) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
 const numeric = (s) => /^[-(]?[\d,]+(\.\d+)?\)?%?$/.test(String(s).replace(/\s/g, ""));
@@ -56,7 +59,7 @@ export default function Markdown({ text }) {
     }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     if (h) {
-      blocks.push(<p key={`b${i}`} className="mt-1 font-semibold text-foreground">{inline(h[2], `h${i}`)}</p>);
+      blocks.push(<p key={`b${i}`} dir="auto" className="mt-1 font-semibold text-foreground">{inline(h[2], `h${i}`)}</p>);
       i++;
       continue;
     }
@@ -71,7 +74,7 @@ export default function Markdown({ text }) {
             <thead>
               <tr className="bg-primary text-primary-foreground">
                 {head.map((c, j) => (
-                  <th key={j} className="whitespace-nowrap px-2 py-1.5 text-left font-semibold">{inline(c, `th${i}${j}`)}</th>
+                  <th key={j} dir="auto" className="whitespace-nowrap px-2 py-1.5 text-start font-semibold">{inline(c, `th${i}${j}`)}</th>
                 ))}
               </tr>
             </thead>
@@ -79,7 +82,7 @@ export default function Markdown({ text }) {
               {rows.map((r, ri) => (
                 <tr key={ri} className="border-t border-border even:bg-muted/40">
                   {head.map((_, j) => (
-                    <td key={j} className={`px-2 py-1 ${numeric(r[j] ?? "") ? "whitespace-nowrap text-right tabular-nums" : ""}`}>{inline(r[j] ?? "", `td${i}${ri}${j}`)}</td>
+                    <td key={j} dir="auto" className={`px-2 py-1 ${numeric(r[j] ?? "") ? "whitespace-nowrap text-end tabular-nums" : "text-start"}`}>{inline(r[j] ?? "", `td${i}${ri}${j}`)}</td>
                   ))}
                 </tr>
               ))}
@@ -98,9 +101,9 @@ export default function Markdown({ text }) {
       }
       const Tag = ordered ? "ol" : "ul";
       blocks.push(
-        <Tag key={`b${i}`} className={`${ordered ? "list-decimal" : "list-disc"} space-y-0.5 pl-5`}>
+        <Tag key={`b${i}`} className={`${ordered ? "list-decimal" : "list-disc"} space-y-0.5 ps-5`}>
           {items.map((it, j) => (
-            <li key={j}>{inline(it, `li${i}${j}`)}</li>
+            <li key={j} dir="auto">{inline(it, `li${i}${j}`)}</li>
           ))}
         </Tag>,
       );
@@ -111,7 +114,7 @@ export default function Markdown({ text }) {
       buf.push(lines[i++]);
     }
     blocks.push(
-      <p key={`b${i}`} className="leading-relaxed">
+      <p key={`b${i}`} dir="auto" className="leading-relaxed">
         {buf.map((b, j) => (
           <Fragment key={j}>
             {j > 0 && <br />}
@@ -121,5 +124,11 @@ export default function Markdown({ text }) {
       </p>,
     );
   }
-  return <div className="space-y-2 break-words text-sm">{blocks}</div>;
+  // An Urdu answer reads right-to-left in the Urdu font; English lines inside keep their own direction (dir="auto").
+  const urdu = hasUrdu(text);
+  return (
+    <div dir={urdu ? "rtl" : undefined} lang={urdu ? "ur" : undefined} className={`space-y-2 break-words text-sm ${urdu ? "urdu-text text-start" : ""}`}>
+      {blocks}
+    </div>
+  );
 }

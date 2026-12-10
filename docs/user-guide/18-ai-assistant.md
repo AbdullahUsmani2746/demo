@@ -40,15 +40,14 @@ The ERP finds the customer / vendor / items / accounts, takes the rate from the 
 
 Switch: **Suggestions while filling forms** (`ai.formSuggest`). No AI is used and it costs nothing.
 
-On GRN, Dispatch, Service Invoice, Payment, Receipt, Journal, Sale Order and Purchase Order forms, once the party and an item (or account) are chosen, a small strip **From this party's history** under the lines shows:
+On GRN, Dispatch, Service Invoice, Payment, Receipt, Journal, Sale Order and Purchase Order forms, once the party and an item (or account) are chosen, the party's history shows **inside the boxes themselves** — nothing is added to the page:
 
-- the party's **last rate** for the item (with its date) — **Use** copies it into the line;
-- the **usual quantity**;
-- the **usual godown** and the **last narration** — **Use** copies them into the header;
-- for payments / receipts / journals, the last amount and narration for that account;
-- a link to the document the figure came from.
+- an empty **Rate** box shows the party's **last rate** for the item, faded like a placeholder, with a small **↵**;
+- an empty **Qty** box shows the **usual quantity**; on payments / receipts / journals an empty amount or narration box shows the last one for that account;
+- click **↵**, or press **Tab** in that box, to take the value; hover **↵** to see its date and the document it came from;
+- an empty header **Godown** or **Narration** shows one small line under it, **Usual: … Use**.
 
-It reads only documents you may see. Nothing changes unless you press **Use**. The strip can be folded away.
+It reads only documents you may see. Nothing changes unless you take a value; type your own and the hint disappears. A read-only box (e.g. the rate of a Free of Cost order) shows no hint.
 
 ## Writing help
 
@@ -66,7 +65,7 @@ The **✨ Help** button next to narration / remarks boxes on vouchers, HR letter
 
 Switch: **Voice and Urdu in the chat** (`ai.voice`).
 
-In the chat panel the **microphone** button (left of Send) turns what you say into the question — check it in the box and press Send. Pick **English** or **اردو** under the box; the choice is remembered on that browser. The **speaker** button under an answer reads it aloud (an answer in Urdu script is read in Urdu when the browser has an Urdu voice). Both are done by your browser itself — nothing is recorded and there is no AI cost. Chrome and Edge (and Safari on a phone) support it; other browsers show a line saying what is missing. You may also type in Urdu or Roman Urdu: the assistant answers in the language you wrote in.
+In the chat panel the **microphone** button (left of Send) turns what you say into the question — check it in the box and press Send. Pick **EN** or **اردو** with the switch under the box (the language the microphone listens in); the choice is remembered on that browser. A question spoken in Urdu is answered **in Urdu** (Urdu script, right to left, in an Urdu font) and the answer is **read aloud by itself** when the browser has an Urdu voice — Microsoft Edge has one; Chrome usually does not, and then a line under the box says so and the answer stays as text. The **speaker** button under any answer reads it aloud. Both are done by your browser itself — nothing is recorded and there is no AI cost. Chrome and Edge (and Safari on a phone) support it; other browsers show a line saying what is missing. You may also type in Urdu or Roman Urdu: the assistant answers in the language you wrote in.
 
 ## Repeated questions and short answers
 

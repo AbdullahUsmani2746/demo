@@ -61,7 +61,7 @@ import { lineFieldsFor, hasFeatureFields } from "@/lib/features/apply";
 import { groupMasterFields, masterVisualOrder } from "./formLayout";
 import AccountPosition from "./AccountPosition";
 // AI phase 3: drafts opened in this form, suggestions from history, writing help
-import FormSuggestions from "@/components/ai/FormSuggestions";
+import { LineHint, MasterHint, useFormSuggestions } from "@/components/ai/FormSuggestions";
 import WritingHelpButton from "@/components/ai/WritingHelpButton";
 import { clearAiDraftParam, currentAiDraftId, markAiDraft } from "@/lib/ai/drafts/openClient";
 
@@ -1533,6 +1533,8 @@ export default function VoucherForm({
   const [transferConfirmOpen, setTransferConfirmOpen] = useState(false);
   const [masterData, setMasterData] = useState({});
   const [mainLines, setMainLines] = useState([{}]);
+  // AI phase 3 (ai.formSuggest): this party's last rate / usual qty … shown inside the boxes
+  const suggest = useFormSuggestions({ type, mode, masterData, mainLines });
   const [deductionLines, setDeductionLines] = useState([{}]);
   const [selectedRows, setSelectedRows] = useState([]);
   const [totals, setTotals] = useState({});
@@ -5145,7 +5147,7 @@ export default function VoucherForm({
         ? fieldConfig.readOnly({ ...line }, predicateMaster())
         : fieldConfig.readOnly;
 
-    const inputElement =
+    const inputElementRaw =
       fieldConfig.type === "textarea" ? (
         <Textarea
           value={value || ""}
@@ -5265,6 +5267,16 @@ export default function VoucherForm({
             }}
           />
         );
+
+    // Suggestion from this party's history, faded inside the empty box (components/ai/FormSuggestions.jsx)
+    const aiHint = isMain && fieldConfig.type !== "checkbox" && !(readOnly || isReadOnly || isLocked) ? suggest.line(index, fieldName, line) : null;
+    const inputElement = aiHint ? (
+      <LineHint hint={aiHint} box={fieldConfig.type === "textarea" ? "textarea" : "input"} onUse={() => setLineFieldValue(index, fieldName, aiHint.value, true)}>
+        {inputElementRaw}
+      </LineHint>
+    ) : (
+      inputElementRaw
+    );
 
     // ✅ Universal calculation display for ALL calculated fields
     if (fieldConfig.calculate && fieldConfig.dependencies && !fieldConfig.hideCalculatedHint) {
@@ -6012,6 +6024,9 @@ export default function VoucherForm({
                     )
                   }
                 />
+              )}
+              {!isLocked && (
+                <MasterHint hint={suggest.master(fieldName)} onUse={() => setMasterData((prev) => ({ ...prev, [fieldName]: suggest.master(fieldName)?.value }))} />
               )}
             </div>
           );
@@ -7113,14 +7128,6 @@ export default function VoucherForm({
           <CardContent className="p-0">{renderMasterFields()}</CardContent>
         </Card>
         {renderTable(true)}
-        <FormSuggestions
-          type={type}
-          mode={mode}
-          masterData={masterData}
-          mainLines={mainLines}
-          setMasterField={(name, v) => setMasterData((prev) => ({ ...prev, [name]: v }))}
-          setLineField={(index, name, v) => setLineFieldValue(index, name, v, true)}
-        />
         {docServiceSource && (
           <DocumentServicesPanel
             ref={servicesPanelRef}
